@@ -350,3 +350,6 @@ body:has(.st) .toasts{top:auto;bottom:92px}
 .dual-bars .stack{width:42%;max-width:34px;display:flex;flex-direction:column-reverse;border-radius:6px 6px 0 0;overflow:hidden}.dual-bars .stack i{display:block}
 .dual-bars .exp{width:26%;max-width:20px;background:#b3412e;border-radius:6px 6px 0 0;opacity:.85}
 .owner-page{min-height:100vh;background:#f4f1ea}.owner-top{display:flex;justify-content:space-between;align-items:center;padding:14px clamp(14px,3vw,32px);background:var(--forest)}
+/* keep the demo notice from covering the top navigation */
+.demo-banner{height:30px;line-height:18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;position:relative;z-index:41}
+body:has(.demo-banner) .nav{top:30px}
