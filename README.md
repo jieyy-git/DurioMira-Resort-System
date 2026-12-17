@@ -26,7 +26,7 @@ On the first run the server creates `data/duriomira.db` and loads sample data.
 | Admin dashboard | `/#admin` | admin@gmail.my | Admin1234 |
 | Guest | `/` (Sign in) | guest@gmail.my | Guest1234 |
 | Owner finance | `/#owner`, or Finance in the dashboard | owner@gmail.my | Owner1234 |
-| Staff app | `/#staff` | farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @gmail.my | Staff1234 |
+| Staff app (10 staff) | `/#staff` | farid@ (Supervisor); nadia@, kevin@ (Front Desk); salmah@, mary@, aziz@ (Housekeeping); ravi@, faizal@ (Maintenance / ATV); hamdan@, ahseng@ (Security / Buggy), all @gmail.my | Staff1234 |
 
 Other commands:
 

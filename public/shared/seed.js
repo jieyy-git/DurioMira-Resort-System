@@ -7,7 +7,7 @@ export const DEMO_ACCOUNTS = [
   { name: 'Aina Rahman', email: 'guest@gmail.my', password: 'Guest1234', role: 'guest', phone: '0123456789' },
   { name: "Dato' Haji Razali", email: 'owner@gmail.my', password: 'Owner1234', role: 'owner', phone: null },
 ];
-// Staff logins (password Staff1234): farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @gmail.my
+// 10 staff, each with a staff-app login (password Staff1234), all @gmail.my: farid (Supervisor); nadia, kevin (Front Desk); salmah, mary, aziz (Housekeeping); ravi, faizal (Maintenance / ATV); hamdan, ahseng (Security / Buggy)
 
 export async function seedDatabase(store, { hash, today }) {
   const T = today;
@@ -101,16 +101,16 @@ export async function seedDatabase(store, { hash, today }) {
     { name: 'Nadia Yusof', role: 'Front Desk', phone: '012-222 3344', email: 'nadia@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Kevin Lee', role: 'Front Desk', phone: '012-333 4455', email: 'kevin@gmail.my', shift: 'Evening 14:00-23:00', status: 'active' },
     { name: 'Salmah Ismail', role: 'Housekeeping', phone: '013-444 5566', email: 'salmah@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Mary Joseph', role: 'Housekeeping', phone: '013-555 6677', email: null, shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Aziz Hamid', role: 'Housekeeping', phone: '013-666 7788', email: null, shift: 'Day 08:00-17:00', status: 'on_leave' },
+    { name: 'Mary Joseph', role: 'Housekeeping', phone: '013-555 6677', email: 'mary@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Aziz Hamid', role: 'Housekeeping', phone: '013-666 7788', email: 'aziz@gmail.my', shift: 'Day 08:00-17:00', status: 'on_leave' },
     { name: 'Ravi Shankar', role: 'Maintenance / ATV', phone: '014-777 8899', email: 'ravi@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Faizal Omar', role: 'Maintenance / ATV', phone: '014-888 9900', email: null, shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Faizal Omar', role: 'Maintenance / ATV', phone: '014-888 9900', email: 'faizal@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Hamdan Said', role: 'Security / Buggy', phone: '016-999 0011', email: 'hamdan@gmail.my', shift: 'Night 19:00-07:00', status: 'active' },
-    { name: 'Ah Seng Tan', role: 'Security / Buggy', phone: '016-000 1122', email: null, shift: 'Day 07:00-19:00', status: 'active' },
+    { name: 'Ah Seng Tan', role: 'Security / Buggy', phone: '016-000 1122', email: 'ahseng@gmail.my', shift: 'Day 07:00-19:00', status: 'active' },
   ]);
   const st = i => staff[i].id;
   const staffPw = await hash('Staff1234');
-  for (const i of [0, 1, 3, 6, 8]) users.push(await store.insert('users', { name: staff[i].name, email: staff[i].email, role: 'staff', staff_id: staff[i].id, phone: staff[i].phone, password_hash: staffPw, created_at: new Date().toISOString() }));
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) users.push(await store.insert('users', { name: staff[i].name, email: staff[i].email, role: 'staff', staff_id: staff[i].id, phone: staff[i].phone, password_hash: staffPw, created_at: new Date().toISOString() }));
   await ins('tasks', [
     { staff_id: st(3), title: 'Prepare Family Cabin for arrival', area: 'Housekeeping', due: d(0), due_time: '14:00', priority: 'high', status: 'in_progress' },
     { staff_id: st(4), title: 'Deep clean shared glamping bathrooms', area: 'Housekeeping', due: d(0), due_time: '11:30', priority: 'normal', status: 'todo' },

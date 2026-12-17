@@ -68,6 +68,7 @@ function Overview() {
       <${Stat} label="Guests this month" value=${t.guests_month} note="staying guests by check-in" />
       <${Stat} label="Activity guests today" value=${t.activity_today} note="participants booked" />
       <${Stat} label="Inventory alerts" value=${t.low_stock} note="items at or below minimum" alert=${t.low_stock > 0} />
+      <${Stat} label="Staff on duty" value=${`${t.staff_on_duty}/${t.staff_total}`} note="clocked in now" />
       <${Stat} label="ATVs out" value=${`${t.atvs_out}/${t.atvs_total}`} note="fleet in use" />
       <${Stat} label="Rooms to clean" value=${t.rooms_dirty} note="dirty or being cleaned" alert=${t.rooms_dirty > 3} />
       <${Stat} label="Buggy requests" value=${t.buggy_waiting} note="guests waiting" alert=${t.buggy_waiting > 0} />
@@ -252,7 +253,16 @@ function Staff() {
   const name = id => staff?.find(s => String(s.id) === String(id))?.name || '—';
   const todayAtt = (att || []).filter(a => a.date === todayStr());
   const roles = ['Supervisor', 'Front Desk', 'Housekeeping', 'Maintenance / ATV', 'Security / Buggy'];
-  return html`<div class="tabs">${[['team', 'Team'], ['tasks', 'Tasks'], ['attendance', 'Attendance'], ['schedule', 'Schedule']].map(([t, l]) => html`<button class=${'chip' + (tab === t ? ' on' : '')} onClick=${() => setTab(t)}>${l}</button>`)}</div>
+  const team = (staff || []).filter(s => s.status !== 'inactive');
+  return html`${staff && html`<div class="stats">
+      <${Stat} label="Total staff" value=${team.length} note=${`${roles.length} roles`} />
+      <${Stat} label="On duty now" value=${todayAtt.filter(a => a.time_in && !a.time_out).length} note="clocked in" />
+      <${Stat} label="On leave" value=${team.filter(s => s.status === 'on_leave').length} note="today" />
+      <${Stat} label="Open tasks" value=${(tasks || []).filter(x => x.status !== 'done').length} note="across the team" />
+      <${Stat} label="App logins" value=${(logins || []).filter(u => u.role === 'staff').length} note="staff who can sign in" />
+    </div>
+    <div class="panel" style="margin-bottom:16px"><h3>Team by role</h3><${Bars} items=${roles.map(r => ({ label: r, value: team.filter(s => s.role === r).length }))} colors=${['#8fa98a']} fmt=${v => v + (v === 1 ? ' person' : ' people')} /></div>`}
+  <div class="tabs">${[['team', 'Team'], ['tasks', 'Tasks'], ['attendance', 'Attendance'], ['schedule', 'Schedule']].map(([t, l]) => html`<button class=${'chip' + (tab === t ? ' on' : '')} onClick=${() => setTab(t)}>${l}</button>`)}</div>
   ${tab === 'team' && html`<div class="panel"><${DataTable} rows=${staff} search=${['name', 'role', 'phone']} filters=${[{ k: 'role', label: 'Role', options: roles }, { k: 'status', label: 'Status', options: ['active', 'on_leave', 'inactive'] }]}
       tools=${html`<button class="btn" style="align-self:end" onClick=${() => setForm({ s: true })}>Add staff</button>`}
       columns=${[{ k: 'name', label: 'Name' }, { k: 'role', label: 'Role' }, { k: 'shift', label: 'Shift' }, { k: 'login', label: 'App login', nosort: true, render: s => (logins || []).find(u => String(u.staff_id) === String(s.id))?.email || html`<span class="muted">None</span>` }, { k: 'phone', label: 'Phone' }, { k: 'open', label: 'Open tasks', num: true, sortVal: s => (tasks || []).filter(t => String(t.staff_id) === String(s.id) && t.status !== 'done').length, render: s => (tasks || []).filter(t => String(t.staff_id) === String(s.id) && t.status !== 'done').length }, { k: 'status', label: 'Status', render: s => html`<${Pill} s=${s.status} />` }]}

@@ -525,6 +525,8 @@ export function createApp(deps) {
         activity_today: ab.filter(b => b.date === t && ACTIVE_ACT.concat('completed').includes(b.status)).reduce((a, b) => a + Number(b.participants), 0),
         low_stock: items.filter(i => Number(i.stock) <= Number(i.min_stock)).length,
         atvs_out: atvs.filter(a => a.status === 'in_use').length, atvs_total: atvs.length,
+        staff_total: (await all('staff')).filter(s => s.status !== 'inactive').length,
+        staff_on_duty: (await all('attendance')).filter(a => a.date === t && a.time_in && !a.time_out).length,
         unread: notes.filter(n => !Number(n.read)).length,
         rooms_dirty: (await all('rooms')).filter(r => ['dirty', 'cleaning'].includes(r.hk_status)).length,
         buggy_waiting: (await all('buggy_requests')).filter(r => r.status === 'requested').length,
