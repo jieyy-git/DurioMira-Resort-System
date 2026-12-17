@@ -136,3 +136,17 @@ test('only checked-in guests can call a buggy; drivers accept and finish trips',
   assert.equal((await call('POST', `/staff/buggy/${r.data.id}/done`, {}, drv)).data.status, 'done');
   void store;
 });
+
+test('staff earn points for their work and appear on the leaderboard', async () => {
+  const { call, store } = await setup();
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const before = (await call('GET', '/staff/pulse', null, hk)).data;
+  const room = (await store.all('rooms')).find(r => r.hk_status === 'dirty');
+  await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'cleaning' }, hk);
+  await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'clean' }, hk);
+  const after = (await call('GET', '/staff/pulse', null, hk)).data;
+  assert.equal(after.points, before.points + 16);
+  assert.ok(after.board.some(b => b.name === 'Salmah Ismail' && b.points === after.points));
+  assert.match(after.feed[0].label, /Cleaned room/);
+  assert.ok(after.badges.find(b => b.id === 'speed').earned);
+});

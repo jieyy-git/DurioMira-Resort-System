@@ -219,6 +219,20 @@ export async function seedDatabase(store, { hash, today }) {
   if (inhouse[0]) await store.insert('buggy_requests', { user_id: null, booking_id: inhouse[0].id, guest_name: inhouse[0].guest_name, pickup: 'Swimming pool', dropoff: 'Cafe', pax: 3, notes: null, status: 'requested', staff_id: null, created_at: new Date().toISOString(), done_at: null });
   if (inhouse[1]) await store.insert('buggy_requests', { user_id: null, booking_id: inhouse[1].id, guest_name: inhouse[1].guest_name, pickup: 'Main gate / car park', dropoff: 'Lobby', pax: 4, notes: 'Two large bags', status: 'done', staff_id: st(8), created_at: new Date(Date.now() - 3 * 3600e3).toISOString(), done_at: new Date(Date.now() - 2.8 * 3600e3).toISOString() });
   void rm;
+  // Today's shift so far: attendance and points for the staff leaderboard
+  const midnight = new Date(); midnight.setHours(0, 1, 0, 0);
+  const ago = m => new Date(Math.max(midnight.getTime(), Date.now() - m * 60000)).toISOString();
+  for (const [i, tin] of [[0, '07:48'], [3, '07:55'], [6, '07:58'], [9, '06:58'], [4, '08:05']]) await store.insert('attendance', { staff_id: st(i), date: T, time_in: tin, time_out: null, status: tin > '08:15' ? 'late' : 'present' });
+  const rooms2 = await store.all('rooms');
+  const done1 = rooms2.find(r => r.hk_status === 'inspected'), done2 = rooms2.filter(r => r.hk_status === 'clean')[0];
+  for (const [i, kind, label, pts, m] of [
+    [9, 'clock', 'Clocked in on time (06:58)', 5, 150], [0, 'clock', 'Clocked in on time (07:48)', 5, 140], [3, 'clock', 'Clocked in on time (07:55)', 5, 135], [6, 'clock', 'Clocked in on time (07:58)', 5, 132], [4, 'clock', 'Clocked in at 08:05', 5, 125],
+    [3, 'room', `Cleaned room ${done1?.code || 'SC2'} in 24 min`, 15, 95], [6, 'service', 'Serviced ATV-07', 6, 90], [3, 'task', 'Finished: Restock glamping toiletries', 10, 80],
+    [4, 'room', `Cleaned room ${done2?.code || 'GC3'} in 41 min`, 10, 70], [0, 'inspect', `Inspected room ${done1?.code || 'SC2'}`, 5, 60], [8, 'buggy', 'Drove guests: Main gate / car park → Lobby (9 min)', 12, 175],
+    [6, 'atv', 'Sent 4 ATVs out for Siti Nurhaliza Ali', 6, 40], [9, 'task', 'Finished: Buggy battery check', 5, 30], [3, 'room_start', 'Started cleaning room SC1', 1, 20],
+  ]) await store.insert('staff_activity', { staff_id: st(i), kind, label, points: pts, created_at: ago(m) });
+  const sc1 = rooms2.find(r => r.hk_status === 'cleaning'); if (sc1) await store.update('rooms', sc1.id, { updated_at: ago(20), updated_by: 'Salmah Ismail' });
+
   for (const n of await store.all('notifications')) await store.remove('notifications', n.id);
   const now = new Date().toISOString();
   await ins('notifications', [

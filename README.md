@@ -90,6 +90,14 @@ The proposal's problem was that daily work ran on WhatsApp, printed logs and a s
 
 Every role also has **Today**: clock in and out, and a list of their own tasks with Start and Done buttons.
 
+**Making it engaging.** The staff app works like a game, to help people move off WhatsApp habits:
+- **Points** for real work: clock in on time (+5), finish a task (+5 to +15), clean a room (+10, or +15 within 30 minutes), welcome a guest (+8), buggy drop-off (+8, or +12 within 10 minutes), ATV dispatch and servicing.
+- **Daily goal** of 100 points, **8 badges** (Early bird, Room hero, Speed clean, Task crusher, Warm welcome, Road runner, Fleet captain, Century), an **on-shift streak**, and a **team leaderboard** for today.
+- A **live team feed** of who did what, with confetti and floating "+points" when you score.
+- **Slide-to-confirm** for clock in/out, check-in, starting and finishing cleaning, accepting buggy trips and dispatching ATVs, so actions aren't triggered by accident. **Swipe** a task right to finish it, or left to start it.
+- A **shift progress ring**, **live cleaning timers** that count toward the speed bonus, ride timers on each ATV, and an **animated resort map** with waiting guests pinging and buggies moving along their route.
+- A key-card style welcome screen with the assigned room after check-in. Phones vibrate on actions where the device supports it.
+
 How it connects:
 - **Check-out → housekeeping:** the room is marked dirty and a cleaning task goes to the housekeeper with the fewest open tasks. Marking the room clean closes the task.
 - **Buggy:** only checked-in guests see "Call a buggy" in My bookings. The driver's screen updates every 10 seconds and chimes on a new request.

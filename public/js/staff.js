@@ -1,124 +1,280 @@
-// Staff portal: a phone-first app for the 10 resort staff. Each role sees only its own screens.
-import { html, useState, useEffect, Field, Pill, toast, ask, Logo, fmtDate, fmtTime, label, Modal } from './ui.js';
+// Staff app: a phone-first, game-like portal for the 10 resort staff.
+// Each role sees only its own screens. Work earns points, badges and a place on today's team leaderboard.
+import { html, useState, useEffect, useRef, Field, Pill, toast, ask, Logo, fmtDate, fmtTime, label, Modal } from './ui.js';
 import { api, MODE } from './api.js';
 import { playEffect } from './sound.js';
 
 const TABS = { today: ['Today', 'M12 8v4l3 2M12 3a9 9 0 100 18 9 9 0 000-18z'], rooms: ['Rooms', 'M3 11l9-7 9 7v9H3z'], frontdesk: ['Front desk', 'M4 7h16v12H4zM8 7V4h8v3'], buggy: ['Buggy', 'M5 16h14l-2-7H7zM7 19a1 1 0 100-2 1 1 0 000 2zm10 0a1 1 0 100-2 1 1 0 000 2z'], atv: ['ATVs', 'M5 17a3 3 0 106 0 3 3 0 00-6 0zm8 0a3 3 0 106 0 3 3 0 00-6 0zM7 14l3-6h5l3 6'] };
 const HK = { dirty: ['Dirty', 'danger'], cleaning: ['Cleaning', 'pending'], clean: ['Clean', 'success'], inspected: ['Inspected', 'info'], out_of_order: ['Out of order', 'maintenance'] };
-const Icon = ({ d }) => html`<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d} /></svg>`;
-const act = async (fn, ok) => { try { const r = await fn(); ok && toast(typeof ok === 'function' ? ok(r) : ok); return r; } catch (e) { toast(e.message, 'error'); return null; } };
+const BADGE_ICON = {
+  early: 'M12 3v2M5.6 5.6l1.4 1.4M3 12h2M19 12h2M17 7l1.4-1.4M7 16a5 5 0 0110 0M3 20h18',
+  rooms: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6',
+  speed: 'M13 2L4 14h7l-1 8 9-12h-7z',
+  tasks: 'M4 12l5 5L20 6',
+  welcome: 'M12 21s-7-4.5-7-10a4 4 0 017-2.6A4 4 0 0119 11c0 5.5-7 10-7 10z',
+  road: 'M5 16h14l-2-7H7zM7 19a1 1 0 100-2 1 1 0 000 2zm10 0a1 1 0 100-2 1 1 0 000 2z',
+  fleet: 'M5 17a3 3 0 106 0 3 3 0 00-6 0zm8 0a3 3 0 106 0 3 3 0 00-6 0zM7 14l3-6h5l3 6',
+  century: 'M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z',
+};
+const Icon = ({ d, size = 22 }) => html`<svg width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${d} /></svg>`;
+const buzz = ms => { try { navigator.vibrate?.(ms); } catch {} };
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ago = iso => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ${m % 60} min ago`; };
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.max(0, s) % 60).padStart(2, '0')}`;
+function useTick(ms = 1000) { const [, set] = useState(0); useEffect(() => { const t = setInterval(() => set(x => x + 1), ms); return () => clearInterval(t); }, [ms]); }
 function useLoad(path, every = 0) {
   const [d, setD] = useState(null); const [n, setN] = useState(0);
   useEffect(() => { let live = true; const go = () => api('GET', path).then(x => live && setD(x)).catch(e => live && toast(e.message, 'error')); go(); const t = every ? setInterval(go, every) : null; return () => { live = false; t && clearInterval(t); }; }, [path, n]);
   return [d, () => setN(x => x + 1)];
 }
 
+// ---------- celebration effects ----------
+export function confetti(x = innerWidth / 2, y = innerHeight / 3) {
+  if (reduced()) return;
+  const c = document.createElement('canvas'); c.className = 'confetti'; c.width = innerWidth; c.height = innerHeight; document.body.appendChild(c);
+  const g = c.getContext('2d'); const cols = ['#b8924a', '#e9d9b4', '#1f3d2b', '#8fa98a', '#c9a35b', '#ffffff'];
+  const ps = Array.from({ length: 110 }, () => ({ x, y, vx: (Math.random() - 0.5) * 12, vy: -Math.random() * 11 - 3, r: Math.random() * 6 + 3, c: cols[Math.floor(Math.random() * cols.length)], a: Math.random() * 6, s: (Math.random() - 0.5) * 0.3 }));
+  let f = 0; const step = () => { g.clearRect(0, 0, c.width, c.height); for (const p of ps) { p.vy += 0.32; p.x += p.vx; p.y += p.vy; p.a += p.s; g.save(); g.translate(p.x, p.y); g.rotate(p.a); g.fillStyle = p.c; g.globalAlpha = Math.max(0, 1 - f / 95); g.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); g.restore(); } if (++f < 95) requestAnimationFrame(step); else c.remove(); };
+  requestAnimationFrame(step);
+}
+function popPoints(n) {
+  const el = document.createElement('div'); el.className = 'pts-pop'; el.textContent = `+${n} pts`; document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1500);
+}
+
+// ---------- interactive controls ----------
+function SlideToConfirm({ text, onConfirm, tone = 'gold' }) {
+  const track = useRef(); const [x, setX] = useState(0); const [drag, setDrag] = useState(false); const [done, setDone] = useState(false); const start = useRef(0);
+  const max = () => (track.current?.clientWidth || 300) - 60;
+  const finish = () => { setDone(true); setX(max()); buzz(40); onConfirm(); setTimeout(() => { setDone(false); setX(0); }, 900); };
+  return html`<div class=${'slide ' + tone + (done ? ' done' : '')} ref=${track}>
+    <span class="slide-text" style=${`opacity:${1 - x / (max() || 1)}`}>${text}</span>
+    <button class="slide-knob" aria-label=${text} style=${`transform:translateX(${x}px);transition:${drag ? 'none' : 'transform .3s'}`}
+      onPointerDown=${e => { e.currentTarget.setPointerCapture(e.pointerId); start.current = e.clientX - x; setDrag(true); }}
+      onPointerMove=${e => drag && setX(Math.max(0, Math.min(max(), e.clientX - start.current)))}
+      onPointerUp=${() => { setDrag(false); x > max() * 0.85 ? finish() : setX(0); }}
+      onKeyDown=${e => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), finish())}>
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 6l6 6-6 6"/></svg></button></div>`;
+}
+
+function SwipeCard({ onRight, onLeft, rightLabel = 'Done', leftLabel = 'Start', children }) {
+  const [dx, setDx] = useState(0); const [drag, setDrag] = useState(false); const [gone, setGone] = useState(false); const s = useRef(null); const el = useRef();
+  const end = () => {
+    setDrag(false); const w = el.current?.clientWidth || 300;
+    if (dx > w * 0.35 && onRight) { setGone(true); setDx(w); buzz(30); setTimeout(onRight, 220); }
+    else if (dx < -w * 0.35 && onLeft) { buzz(20); setDx(0); onLeft(); }
+    else setDx(0);
+  };
+  return html`<div class=${'swipe' + (gone ? ' gone' : '')} ref=${el}>
+    <div class="swipe-bg"><span class="r">${rightLabel} ✓</span>${onLeft && html`<span class="l">${leftLabel} ▸</span>`}</div>
+    <div class="st-card swipe-fg" style=${`transform:translateX(${dx}px);transition:${drag ? 'none' : 'transform .25s'}`}
+      onPointerDown=${e => { if (e.target.closest('button')) return; s.current = { x: e.clientX, y: e.clientY }; setDrag(true); }}
+      onPointerMove=${e => { if (!drag || !s.current) return; const d = e.clientX - s.current.x; if (Math.abs(d) > 8) { e.currentTarget.setPointerCapture?.(e.pointerId); setDx(onLeft ? d : Math.max(0, d)); } }}
+      onPointerUp=${end} onPointerCancel=${() => { setDrag(false); setDx(0); }}>${children}</div></div>`;
+}
+
+function Ring({ pct, size = 120, stroke = 12, children, color = 'var(--gold)' }) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  return html`<div class="ring" style=${`width:${size}px;height:${size}px`}><svg width=${size} height=${size}><circle cx=${size / 2} cy=${size / 2} r=${r} stroke="#eee6d6" stroke-width=${stroke} fill="none"/><circle cx=${size / 2} cy=${size / 2} r=${r} stroke=${color} stroke-width=${stroke} fill="none" stroke-linecap="round" stroke-dasharray=${c} stroke-dashoffset=${c * (1 - Math.min(1, Math.max(0, pct)))} transform=${`rotate(-90 ${size / 2} ${size / 2})`} style="transition:stroke-dashoffset .8s"/></svg><div class="ring-in">${children}</div></div>`;
+}
+
+function CountUp({ value }) {
+  const [v, setV] = useState(value); const prev = useRef(value);
+  useEffect(() => { const from = prev.current, to = value; prev.current = value; if (from === to || reduced()) return setV(to); let f = 0; const t = setInterval(() => { f++; setV(Math.round(from + (to - from) * Math.min(1, f / 20))); if (f >= 20) clearInterval(t); }, 30); return () => clearInterval(t); }, [value]);
+  return html`${v}`;
+}
+
+// ---------- login ----------
 export function StaffLogin({ onDone }) {
   const [f, setF] = useState({ email: '', password: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
-  const submit = async e => { e.preventDefault(); setErr(''); setBusy(true); try { onDone(await api('POST', '/auth/login', { ...f, portal: 'staff' })); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
+  const submit = async e => { e?.preventDefault(); setErr(''); setBusy(true); try { onDone(await api('POST', '/auth/login', { ...f, portal: 'staff' })); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
+  const quick = email => setF({ email, password: 'Staff1234' });
   return html`<div class="st-login"><form onSubmit=${submit}>
     <div class="logo" style="color:#fff"><${Logo} /> DurioMira Staff</div>
-    <p>Sign in with the staff login your supervisor gave you.</p>
+    <p>Sign in to start your shift.</p>
     <${Field} label="Email"><input id="sl-email" type="email" autocomplete="username" value=${f.email} onInput=${e => setF({ ...f, email: e.target.value })} /></${Field}>
     <${Field} label="Password"><input type="password" autocomplete="current-password" value=${f.password} onInput=${e => setF({ ...f, password: e.target.value })} /></${Field}>
     ${err && html`<div class="err" role="alert">${err}</div>`}
     <button class="btn gold big" disabled=${busy}>${busy ? 'Signing in…' : 'Sign in'}</button>
-    <details class="small"><summary>Demo staff logins (password Staff1234)</summary><p>rosli@duriomira.my · Supervisor<br/>nadia@duriomira.my · Front desk<br/>salmah@duriomira.my · Housekeeping<br/>ravi@duriomira.my · Maintenance / ATV<br/>hamdan@duriomira.my · Security / Buggy</p></details>
+    <div class="who"><span class="small">Demo: tap a role to fill its login</span>${[['rosli', 'Supervisor'], ['nadia', 'Front desk'], ['salmah', 'Housekeeping'], ['ravi', 'ATV & maintenance'], ['hamdan', 'Buggy & security']].map(([n, r]) => html`<button type="button" class="who-chip" onClick=${() => quick(`${n}@duriomira.my`)}><b>${n[0].toUpperCase() + n.slice(1)}</b><span>${r}</span></button>`)}</div>
   </form></div>`;
 }
 
+// ---------- shell ----------
 export function StaffApp({ page, roomCode, onLogout }) {
-  const [me, reload] = useLoad('/staff/me', 30000);
+  const [me, reloadMe] = useLoad('/staff/me', 30000);
+  const [pulse, reloadPulse] = useLoad('/staff/pulse', 20000);
+  const last = useRef(null); const badges = useRef(null);
+  useTick(1000);
+  useEffect(() => {
+    if (!pulse) return;
+    if (last.current != null && pulse.points > last.current) { popPoints(pulse.points - last.current); if (pulse.points - last.current >= 10) confetti(innerWidth / 2, 90); }
+    const got = pulse.badges.filter(b => b.earned).map(b => b.id);
+    if (badges.current) for (const b of pulse.badges) if (b.earned && !badges.current.includes(b.id)) { toast(`Badge unlocked: ${b.name}`); playEffect('chime'); confetti(); }
+    last.current = pulse.points; badges.current = got;
+  }, [pulse]);
   if (!me) return html`<div class="boot"><div class="boot-mark">DurioMira</div><p>Loading your shift…</p></div>`;
+  const refresh = () => { reloadMe(); reloadPulse(); };
   const tab = me.screens.includes(page) ? page : roomCode && me.screens.includes('rooms') ? 'rooms' : 'today';
   const P = { today: Today, rooms: Rooms, frontdesk: FrontDesk, buggy: Buggy, atv: Atv }[tab];
+  const h = new Date().getHours(); const first = (me.staff?.name || me.user.name).split(' ')[0];
   return html`<div class="st">
-    <header class="st-top"><div><b>${me.staff?.name || me.user.name}</b><span>${me.staff?.role || 'Administrator'}</span></div>
-      <button class="btn sm light" onClick=${async () => (await ask('Sign out of the staff app?', { ok: 'Sign out' })) && onLogout()}>Sign out</button></header>
-    <main class="st-main"><${P} me=${me} reloadMe=${reload} roomCode=${roomCode} /></main>
+    <header class="st-top">
+      <div class="st-hello"><small>${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}, ${me.staff?.role || 'Administrator'}</small><b>${first}</b><span class="st-clock-live">${new Date().toLocaleTimeString('en-GB')}</span></div>
+      <div class="st-score">
+        ${pulse && html`<div class="chip-pts" title="Points today"><b><${CountUp} value=${pulse.points} /></b><span>pts</span></div>
+        ${pulse.streak > 0 && html`<div class="chip-streak" title="Days in a row on shift"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4 5 6 5 11a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-7 1-10z"/></svg>${pulse.streak}</div>`}
+        ${pulse.rank > 0 && html`<div class="chip-rank">#${pulse.rank}</div>`}`}
+        <button class="btn sm light" aria-label="Sign out" onClick=${async () => (await ask('Sign out of the staff app?', { ok: 'Sign out' })) && onLogout()}>Exit</button>
+      </div></header>
+    <main class="st-main"><${P} me=${me} pulse=${pulse} refresh=${refresh} roomCode=${roomCode} /></main>
     <nav class="st-nav">${me.screens.map(k => html`<a href=${'#staff-' + k} class=${tab === k ? 'on' : ''}><${Icon} d=${TABS[k][1]} /><span>${TABS[k][0]}</span>${k === 'buggy' && me.counts.buggy > 0 && html`<i>${me.counts.buggy}</i>`}${k === 'rooms' && me.counts.dirty > 0 && html`<i>${me.counts.dirty}</i>`}</a>`)}</nav>
   </div>`;
 }
+const act = async (fn, ok) => { try { const r = await fn(); ok && toast(typeof ok === 'function' ? ok(r) : ok); return r ?? true; } catch (e) { toast(e.message, 'error'); buzz([60, 40, 60]); return null; } };
 
-function Today({ me, reloadMe }) {
+// ---------- Today ----------
+function shiftWindow(shift) { const m = /(\d{2}):(\d{2})\s*-\s*(\d{2}):(\d{2})/.exec(shift || ''); if (!m) return null; const s = +m[1] * 60 + +m[2]; let e = +m[3] * 60 + +m[4]; if (e <= s) e += 1440; return [s, e]; }
+function Today({ me, pulse, refresh }) {
   const a = me.attendance;
-  const clock = () => act(() => api('POST', '/staff/clock'), r => r.time_out ? `Clocked out at ${r.time_out}` : `Clocked in at ${r.time_in}`).then(reloadMe);
-  const setTask = (t, status) => act(() => api('PUT', `/staff/tasks/${t.id}`, { status }), status === 'done' ? 'Task done' : 'Task started').then(reloadMe);
+  const clock = () => act(() => api('POST', '/staff/clock'), r => r.time_out ? `Shift finished at ${r.time_out}. Rest well!` : `On shift from ${r.time_in}. Have a great day!`).then(r => { if (r) { playEffect('chime'); refresh(); } });
+  const setTask = (t, status) => act(() => api('PUT', `/staff/tasks/${t.id}`, { status }), status === 'done' ? 'Task done' : 'Task started').then(r => { if (r) { if (status === 'done') playEffect('chime'); refresh(); } });
+  const win = shiftWindow(me.staff?.shift); const now = new Date(); const nowM = now.getHours() * 60 + now.getMinutes();
+  const [inH, inM] = (a?.time_in || '0:0').split(':').map(Number); const inMin = inH * 60 + inM;
+  const end = win ? (win[1] > 1440 && nowM < win[0] ? win[1] - 1440 : win[1]) : inMin + 540;
+  const pct = a && !a.time_out ? (nowM - inMin) / Math.max(1, end - inMin) : a?.time_out ? 1 : 0;
+  const left = Math.max(0, end - nowM);
   return html`
-    ${me.staff && html`<section class="st-card st-clock"><div><small>${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</small>
-      <b>${!a ? 'Not clocked in' : a.time_out ? `Shift done ${a.time_in}–${a.time_out}` : `On shift since ${a.time_in}`}</b>${a && html`<${Pill} s=${a.status} />`}<span class="small muted">${me.staff.shift || ''}</span></div>
-      ${!(a && a.time_out) && html`<button class=${'btn big ' + (a ? 'ghost' : 'gold')} onClick=${clock}>${a ? 'Clock out' : 'Clock in'}</button>`}</section>`}
+    ${me.staff && html`<section class="st-card st-shift">
+      <${Ring} pct=${pct} color=${a?.time_out ? 'var(--sage)' : 'var(--gold)'}><b>${a ? (a.time_out ? 'Done' : `${Math.round(pct * 100)}%`) : '—'}</b><span>${a ? 'of shift' : 'not started'}</span></${Ring}>
+      <div class="st-shift-txt"><small>${now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</small>
+        <b>${!a ? 'Ready when you are' : a.time_out ? `Worked ${a.time_in}–${a.time_out}` : `${Math.floor((nowM - inMin) / 60)}h ${(nowM - inMin) % 60}m on shift`}</b>
+        <span class="small muted">${me.staff.shift || ''}${a && !a.time_out ? ` · ${Math.floor(left / 60)}h ${left % 60}m to go` : ''}</span>${a && html`<${Pill} s=${a.status} />`}</div>
+      ${!(a && a.time_out) && html`<div class="st-full"><${SlideToConfirm} text=${a ? 'Slide to clock out' : 'Slide to clock in'} tone=${a ? 'dark' : 'gold'} onConfirm=${clock} /></div>`}</section>`}
+
+    ${pulse && html`<section class="st-card"><div class="st-row"><div><b>Today's goal</b><span class="small muted">${pulse.points >= pulse.goal ? 'Goal reached. Brilliant work!' : `${pulse.goal - pulse.points} points to reach ${pulse.goal}`}</span></div><b class="big-num"><${CountUp} value=${pulse.points} />/${pulse.goal}</b></div>
+      <div class="goal"><i style=${`width:${Math.min(100, pulse.points / pulse.goal * 100)}%`}></i></div>
+      <div class="badges">${pulse.badges.map(b => html`<button class=${'badge' + (b.earned ? ' on' : '')} onClick=${() => toast(b.earned ? `${b.name}: earned today` : `${b.name}: ${b.hint}`)} aria-label=${`${b.name}${b.earned ? ', earned' : ', locked'}`}><span><${Icon} d=${BADGE_ICON[b.id]} size=${20} /></span><small>${b.name}</small></button>`)}</div></section>`}
+
     <h2 class="st-h">${me.supervisor ? 'Open tasks (all staff)' : 'My tasks'} <span>${me.tasks.length}</span></h2>
-    ${me.tasks.length ? me.tasks.map(t => html`<section class="st-card"><div class="st-row"><div><b>${t.title}</b><span class="small muted">${t.area || ''}${t.due ? ' · due ' + fmtDate(t.due) : ''}${me.supervisor ? ' · ' + t.who : ''}</span></div>${t.priority === 'high' && html`<span class="pill high">High</span>`}</div>
-      <div class="st-btns">${t.status === 'todo' && html`<button class="btn big ghost" onClick=${() => setTask(t, 'in_progress')}>Start</button>`}<button class="btn big" onClick=${() => setTask(t, 'done')}>Mark done</button></div></section>`)
-      : html`<section class="st-card"><p class="muted">No open tasks. Nice work.</p></section>`}`;
+    ${me.tasks.length ? html`<p class="small muted swipe-hint">Swipe a task right when it's done${me.tasks.some(t => t.status === 'todo') ? ', or left to start it' : ''}.</p>${me.tasks.map(t => html`<${SwipeCard} key=${t.id} onRight=${() => setTask(t, 'done')} onLeft=${t.status === 'todo' ? () => setTask(t, 'in_progress') : null}>
+      <div class="st-row"><div><b>${t.title}</b><span class="small muted">${t.area || ''}${t.due ? ' · due ' + fmtDate(t.due) : ''}${me.supervisor ? ' · ' + t.who : ''}</span></div><div style="display:grid;gap:4px;justify-items:end">${t.priority === 'high' && html`<span class="pill high">+15 pts</span>`}<${Pill} s=${t.status} /></div></div>
+      <div class="st-btns">${t.status === 'todo' && html`<button class="btn ghost" onClick=${() => setTask(t, 'in_progress')}>Start</button>`}<button class="btn" onClick=${() => setTask(t, 'done')}>Mark done</button></div></${SwipeCard}>`)}`
+      : html`<section class="st-card empty-state"><${Icon} d=${BADGE_ICON.tasks} size=${34} /><p>All clear. No open tasks.</p></section>`}
+
+    ${pulse && html`<h2 class="st-h">Team leaderboard <span>today</span></h2><section class="st-card board">
+      ${pulse.board.map((b, i) => html`<div class=${'lb' + (me.staff && String(b.id) === String(me.staff.id) ? ' me' : '')}><span class=${'rank r' + (i + 1)}>${i + 1}</span><div class="lb-main"><b>${b.name}</b><small>${b.role}</small><div class="lb-bar"><i style=${`width:${pulse.board[0].points ? b.points / pulse.board[0].points * 100 : 0}%`}></i></div></div><b class="lb-pts">${b.points}</b></div>`)}</section>
+    <h2 class="st-h">Live team feed <span class="live-dot">live</span></h2><section class="st-card feed">
+      ${pulse.feed.map(f => html`<div class="fd" key=${f.id}><span class="fd-ico"><${Icon} d=${BADGE_ICON[{ room: 'rooms', room_start: 'rooms', inspect: 'rooms', task: 'tasks', checkin: 'welcome', checkout: 'welcome', buggy: 'road', atv: 'fleet', service: 'fleet', clock: 'early', report: 'speed' }[f.kind] || 'tasks']} size=${16} /></span><div><b>${f.who}</b> ${f.label.replace(/^./, c => c.toLowerCase())}<small>${ago(f.created_at)}</small></div><span class="fd-pts">+${f.points}</span></div>`)}</section>`}`;
 }
 
-function Rooms({ me, reloadMe, roomCode }) {
-  const [rooms, reload] = useLoad('/staff/rooms', 20000);
+// ---------- Rooms ----------
+function Rooms({ me, refresh, roomCode }) {
+  const [rooms, reload] = useLoad('/staff/rooms', 20000); useTick(1000);
   const [f, setF] = useState('all'); const [open, setOpen] = useState(null); const [code, setCode] = useState('');
   useEffect(() => { if (rooms && roomCode) { const r = rooms.find(x => x.code.toLowerCase() === roomCode.toLowerCase()); r ? setOpen(r) : toast(`No room ${roomCode}`, 'error'); } }, [rooms, roomCode]);
   if (!rooms) return html`<p class="muted">Loading rooms…</p>`;
-  const go = e => { e.preventDefault(); const r = rooms.find(x => x.code.toLowerCase() === code.trim().toLowerCase()); if (r) { setOpen(r); setCode(''); } else toast(`No room called ${code}`, 'error'); };
-  const set = async (r, s) => { const ok = await act(() => api('POST', `/staff/rooms/${r.id}/status`, { hk_status: s }), `Room ${r.code}: ${HK[s][0]}`); if (ok) { setOpen(null); reload(); reloadMe(); if (location.hash.startsWith('#staff-room-')) location.hash = 'staff-rooms'; } };
+  const go = e => { e.preventDefault(); const r = rooms.find(x => x.code.toLowerCase() === code.trim().toLowerCase()); if (r) { setOpen(r); setCode(''); buzz(20); } else toast(`No room called ${code}`, 'error'); };
+  const set = async (r, s) => {
+    const ok = await act(() => api('POST', `/staff/rooms/${r.id}/status`, { hk_status: s }), `Room ${r.code}: ${HK[s][0]}`);
+    if (ok) { if (s === 'clean' || s === 'inspected') { playEffect('chime'); confetti(); } setOpen(null); reload(); refresh(); if (location.hash.startsWith('#staff-room-')) location.hash = 'staff-rooms'; }
+  };
+  const elapsed = r => Math.round((Date.now() - Date.parse(r.updated_at)) / 1000);
+  const ready = rooms.filter(r => ['clean', 'inspected'].includes(r.hk_status)).length;
   const list = rooms.filter(r => f === 'all' || r.hk_status === f);
   return html`
-    <form class="st-card st-scan" onSubmit=${go}><${Field} label="Scan the room QR, or type the room code"><input id="room-code" placeholder="e.g. GC2" autocapitalize="characters" value=${code} onInput=${e => setCode(e.target.value)} /></${Field}><button class="btn big">Open</button></form>
+    <section class="st-card st-readiness"><${Ring} pct=${ready / rooms.length} size=${84} stroke=${9} color="var(--ok)"><b>${ready}</b><span>of ${rooms.length}</span></${Ring}><div><b>${ready === rooms.length ? 'Every room is ready' : `${rooms.length - ready} rooms still to turn around`}</b><span class="small muted">Clean a room within 30 minutes for a speed bonus (+15 pts).</span></div></section>
+    <form class="st-card st-scan" onSubmit=${go}><${Field} label="Scan the door QR or type the room code"><input id="room-code" placeholder="e.g. GC2" autocapitalize="characters" value=${code} onInput=${e => setCode(e.target.value)} /></${Field}><button class="btn big">Open</button></form>
     <div class="chips st-chips">${['all', 'dirty', 'cleaning', 'clean', 'inspected', 'out_of_order'].map(k => html`<button class=${'chip' + (f === k ? ' on' : '')} onClick=${() => setF(k)}>${k === 'all' ? 'All' : HK[k][0]} ${k === 'all' ? rooms.length : rooms.filter(r => r.hk_status === k).length}</button>`)}</div>
-    <div class="st-grid">${list.map(r => html`<button class=${'st-room ' + r.hk_status} onClick=${() => setOpen(r)}><b>${r.code}</b><span>${r.unit}</span><${Pill} s=${HK[r.hk_status][1]}>${HK[r.hk_status][0]}</${Pill}>${r.guest && html`<small>Occupied · out ${fmtDate(r.guest.check_out)}</small>`}</button>`)}</div>
+    <div class="st-grid">${list.map(r => html`<button class=${'st-room ' + r.hk_status} onClick=${() => { setOpen(r); buzz(15); }}><b>${r.code}</b><span>${r.unit}</span><${Pill} s=${HK[r.hk_status][1]}>${HK[r.hk_status][0]}</${Pill}>
+      ${r.hk_status === 'cleaning' && html`<small class=${'timer' + (elapsed(r) > 1800 ? ' over' : '')}><i></i>${mmss(elapsed(r))}</small>`}${r.guest && html`<small>Occupied · out ${fmtDate(r.guest.check_out)}</small>`}</button>`)}</div>
     ${open && html`<${Modal} title=${`Room ${open.code} · ${open.unit}`} onClose=${() => setOpen(null)}>
+      ${open.hk_status === 'cleaning' && html`<div class="st-bigtimer"><${Ring} pct=${elapsed(open) / 1800} size=${150} stroke=${14} color=${elapsed(open) > 1800 ? 'var(--danger)' : 'var(--gold)'}><b>${mmss(elapsed(open))}</b><span>${elapsed(open) > 1800 ? 'over 30 min' : `${mmss(1800 - elapsed(open))} to bonus`}</span></${Ring}></div>`}
       <div class="summary"><div><span>Status</span><${Pill} s=${HK[open.hk_status][1]}>${HK[open.hk_status][0]}</${Pill}></div><div><span>Guest</span><b>${open.guest ? `${open.guest.name} · ${open.guest.guests} pax · out ${fmtDate(open.guest.check_out)}` : 'Vacant'}</b></div><div><span>Last update</span><b>${open.updated_by || '—'} · ${fmtTime(open.updated_at)}</b></div></div>
       <div class="st-actions">
-        ${open.hk_status !== 'cleaning' && html`<button class="btn big ghost" onClick=${() => set(open, 'cleaning')}>Start cleaning</button>`}
-        <button class="btn big" onClick=${() => set(open, 'clean')}>Mark clean</button>
-        ${me.supervisor && html`<button class="btn big gold" onClick=${() => set(open, 'inspected')}>Inspected, ready for guests</button>`}
-        ${open.hk_status !== 'dirty' && html`<button class="btn big ghost" onClick=${() => set(open, 'dirty')}>Mark dirty</button>`}
+        ${open.hk_status !== 'cleaning' && open.hk_status !== 'clean' && open.hk_status !== 'inspected' && html`<${SlideToConfirm} text="Slide to start cleaning" onConfirm=${() => set(open, 'cleaning')} />`}
+        ${open.hk_status === 'cleaning' && html`<${SlideToConfirm} text="Slide when the room is clean" tone="dark" onConfirm=${() => set(open, 'clean')} />`}
+        ${['dirty', 'out_of_order'].includes(open.hk_status) && html`<button class="btn big ghost" onClick=${() => set(open, 'clean')}>Mark clean without timer</button>`}
+        ${me.supervisor && open.hk_status === 'clean' && html`<button class="btn big gold" onClick=${() => set(open, 'inspected')}>Inspected, ready for guests (+5)</button>`}
+        ${!['dirty', 'cleaning'].includes(open.hk_status) && html`<button class="btn big ghost" onClick=${() => set(open, 'dirty')}>Mark dirty</button>`}
         <button class="btn big danger" onClick=${() => set(open, 'out_of_order')}>Report out of order</button>
       </div></${Modal}>`}`;
 }
 
-function FrontDesk() {
-  const [d, reload] = useLoad('/staff/frontdesk', 30000);
+// ---------- Front desk ----------
+function FrontDesk({ refresh }) {
+  const [d, reload] = useLoad('/staff/frontdesk', 30000); const [welcome, setWelcome] = useState(null);
   if (!d) return html`<p class="muted">Loading…</p>`;
-  const ci = b => act(() => api('POST', `/staff/bookings/${b.id}/checkin`), r => `${b.guest_name} checked in${r.room ? ` to room ${r.room}` : ''}`).then(() => { playEffect('chime'); reload(); });
-  const co = async b => { if (await ask(`Check out ${b.guest_name} from ${b.room ? 'room ' + b.room : b.unit}? Housekeeping will be told to clean it.`, { ok: 'Check out' })) act(() => api('POST', `/staff/bookings/${b.id}/checkout`), `${b.guest_name} checked out`).then(reload); };
-  const Row = ({ b, children }) => html`<section class="st-card"><div class="st-row"><div><b>${b.guest_name}</b><span class="small muted">${b.ref} · ${b.unit}${b.room ? ' · room ' + b.room : ''} · ${b.guests} pax · ${fmtDate(b.check_in)} → ${fmtDate(b.check_out)}</span>${b.requests && html`<span class="small">Note: ${b.requests}</span>`}${b.phone && html`<span class="small">Tel ${b.phone}</span>`}</div></div>${children}</section>`;
+  const ci = b => act(() => api('POST', `/staff/bookings/${b.id}/checkin`)).then(r => { if (r && r !== true) { playEffect('chime'); confetti(); setWelcome({ ...b, room: r.room }); reload(); refresh(); } });
+  const co = async b => { if (await ask(`Check out ${b.guest_name} from ${b.room ? 'room ' + b.room : b.unit}? Housekeeping gets a cleaning task automatically.`, { ok: 'Check out' })) act(() => api('POST', `/staff/bookings/${b.id}/checkout`), `${b.guest_name} checked out. Housekeeping notified.`).then(r => { if (r) { reload(); refresh(); } }); };
+  const Row = ({ b, children }) => html`<section class="st-card"><div class="st-row"><div><b>${b.guest_name}</b><span class="small muted">${b.ref} · ${b.unit}${b.room ? ' · room ' + b.room : ''} · ${b.guests} pax · ${fmtDate(b.check_in)} → ${fmtDate(b.check_out)}</span>${b.requests && html`<span class="note-chip">${b.requests}</span>`}${b.phone && html`<span class="small">Tel ${b.phone}</span>`}</div></div>${children}</section>`;
   return html`
+    <div class="fd-stats"><div><b>${d.arrivals.length}</b><span>to arrive</span></div><div><b>${d.departures.length}</b><span>to depart</span></div><div><b>${d.inhouse.length}</b><span>in house</span></div><div><b>${d.tomorrow.length}</b><span>tomorrow</span></div></div>
     <h2 class="st-h">Arrivals today <span>${d.arrivals.length}</span></h2>
-    ${d.arrivals.length ? d.arrivals.map(b => html`<${Row} b=${b}><div class="st-btns"><button class="btn big gold" onClick=${() => ci(b)}>Check in</button></div></${Row}>`) : html`<p class="muted">All arrivals are in.</p>`}
+    ${d.arrivals.length ? d.arrivals.map(b => html`<${Row} b=${b}><${SlideToConfirm} text=${`Slide to welcome ${b.guest_name.split(' ')[0]}`} onConfirm=${() => ci(b)} /></${Row}>`) : html`<section class="st-card empty-state"><${Icon} d=${BADGE_ICON.welcome} size=${30} /><p>All arrivals are in.</p></section>`}
     <h2 class="st-h">Departures due <span>${d.departures.length}</span></h2>
     ${d.departures.length ? d.departures.map(b => html`<${Row} b=${b}><div class="st-btns"><button class="btn big" onClick=${() => co(b)}>Check out</button></div></${Row}>`) : html`<p class="muted">No departures due.</p>`}
     <h2 class="st-h">In house <span>${d.inhouse.length}</span></h2>
-    ${d.inhouse.map(b => html`<${Row} b=${b}><div class="st-btns"><button class="btn big ghost" onClick=${() => co(b)}>Early check-out</button></div></${Row}>`)}
+    ${d.inhouse.map(b => html`<${Row} b=${b}><div class="st-btns"><button class="btn ghost" onClick=${() => co(b)}>Early check-out</button></div></${Row}>`)}
     <h2 class="st-h">Arriving tomorrow <span>${d.tomorrow.length}</span></h2>
-    ${d.tomorrow.map(b => html`<${Row} b=${b} />`)}`;
+    ${d.tomorrow.map(b => html`<${Row} b=${b} />`)}
+    ${welcome && html`<${Modal} title="Guest checked in" onClose=${() => setWelcome(null)} footer=${html`<button class="btn big" onClick=${() => setWelcome(null)}>Done</button>`}>
+      <div class="welcome-card"><small>Welcome to DurioMira</small><b>${welcome.guest_name}</b>${welcome.room ? html`<div class="room-key"><span>Room</span><b>${welcome.room}</b></div>` : html`<p class="err">No ready room. Ask housekeeping.</p>`}<span>${welcome.unit} · until ${fmtDate(welcome.check_out)}</span></div>
+      <p class="small muted">Hand over the key, mention the buggy service in their booking page, and the 3 complimentary durians if it's durian season.</p></${Modal}>`}`;
 }
 
-function Buggy({ reloadMe }) {
-  const [list, reload] = useLoad('/staff/buggy', 10000);
+// ---------- Buggy: animated resort map ----------
+const MAP = { 'Main gate / car park': [40, 200], 'Lobby': [90, 160], 'Cafe': [150, 120], 'Swimming pool': [205, 150], 'Clubhouse': [150, 60], 'ATV base': [280, 200], 'Durian orchard': [300, 70], 'River': [245, 35], 'Fishing lake': [225, 95] };
+const ptFor = name => MAP[name] || (/^Room (GC|GF)/.test(name) ? [110, 95] : /^Room (SC|FC|HC)/.test(name) ? [75, 110] : [90, 160]);
+function ResortMap({ trips }) {
+  return html`<svg class="rmap" viewBox="0 0 330 230" role="img" aria-label="Resort map with buggy trips">
+    <rect width="330" height="230" rx="14" fill="#e5eddf"/>
+    <path d="M0 40 C60 20 120 55 180 30 S290 10 330 30" stroke="#a8cbe0" stroke-width="14" fill="none" stroke-linecap="round"/>
+    <ellipse cx="225" cy="98" rx="30" ry="16" fill="#b9d6e6"/>
+    ${[[280, 60], [300, 82], [318, 64], [290, 95], [262, 72]].map(([x, y]) => html`<circle cx=${x} cy=${y} r="9" fill="#8fa98a"/>`)}
+    <path d="M40 200 L90 160 L150 120 L205 150 L280 200 M150 120 L150 60 M150 120 L225 95 L300 70 M90 160 L75 110 L110 95 L150 120 M225 95 L245 35" stroke="#fff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    ${Object.entries(MAP).map(([n, [x, y]]) => html`<g><circle cx=${x} cy=${y} r="4" fill="#1f3d2b"/><text x=${x + 7} y=${y + 4} font-size="9" fill="#1f3d2b">${n.replace(' / car park', '')}</text></g>`)}
+    <rect x="62" y="85" width="22" height="16" rx="3" fill="#6b4f35" opacity=".8"/><rect x="100" y="82" width="22" height="14" rx="3" fill="#6b4f35" opacity=".8"/><text x="62" y="80" font-size="8" fill="#6b4f35">Cabins</text>
+    ${trips.map((t, i) => { const [x1, y1] = ptFor(t.pickup), [x2, y2] = ptFor(t.dropoff); const path = `M${x1} ${y1} L${x2} ${y2}`;
+      return t.status === 'requested'
+        ? html`<g><circle cx=${x1} cy=${y1} r="7" fill="#b8924a" class="ping"/><circle cx=${x1} cy=${y1} r="5" fill="#b8924a"/></g>`
+        : html`<g><path d=${path} stroke="#b8924a" stroke-width="3" stroke-dasharray="6 5" fill="none" class="dash"/><circle cx=${x2} cy=${y2} r="6" fill="none" stroke="#b8924a" stroke-width="2"/>
+          <g><rect x="-9" y="-6" width="18" height="12" rx="3" fill="#1f3d2b" stroke="#fff" stroke-width="1.5"/><animateMotion dur=${`${6 + i}s`} repeatCount="indefinite" path=${path} /></g></g>`; })}
+  </svg>`;
+}
+function Buggy({ refresh }) {
+  const [list, reload] = useLoad('/staff/buggy', 10000); useTick(1000);
   const [seen, setSeen] = useState(null);
-  useEffect(() => { if (!list) return; const waiting = list.filter(r => r.status === 'requested').map(r => r.id); if (seen && waiting.some(id => !seen.includes(id))) { playEffect('chime'); toast('New buggy request'); } setSeen(waiting); }, [list]);
+  useEffect(() => { if (!list) return; const waiting = list.filter(r => r.status === 'requested').map(r => r.id); if (seen && waiting.some(id => !seen.includes(id))) { playEffect('chime'); buzz([80, 60, 80]); toast('New buggy request!'); } setSeen(waiting); }, [list]);
   if (!list) return html`<p class="muted">Loading…</p>`;
-  const doIt = (r, a, msg) => act(() => api('POST', `/staff/buggy/${r.id}/${a}`), msg).then(() => { reload(); reloadMe(); });
+  const doIt = (r, a, msg) => act(() => api('POST', `/staff/buggy/${r.id}/${a}`), msg).then(x => { if (x) { if (a === 'done') { playEffect('chime'); confetti(); } if (a === 'accept') playEffect('chime'); reload(); refresh(); } });
   const open = list.filter(r => ['requested', 'assigned'].includes(r.status)), past = list.filter(r => !['requested', 'assigned'].includes(r.status));
-  return html`<h2 class="st-h">Waiting and on the way <span>${open.length}</span></h2>
-    ${open.length ? open.map(r => html`<section class=${'st-card' + (r.status === 'requested' ? ' st-alert' : '')}><div class="st-row"><div><b>${r.pickup} → ${r.dropoff}</b><span class="small muted">${r.guest_name} · ${r.pax} pax · asked ${fmtTime(r.created_at)}${r.driver ? ' · driver ' + r.driver : ''}</span>${r.notes && html`<span class="small">Note: ${r.notes}</span>`}</div><${Pill} s=${r.status === 'requested' ? 'pending' : 'in_progress'}>${r.status === 'requested' ? 'Waiting' : 'On the way'}</${Pill}></div>
-      <div class="st-btns">${r.status === 'requested' ? html`<button class="btn big gold" onClick=${() => doIt(r, 'accept', 'Trip accepted')}>Accept trip</button>` : html`<button class="btn big" onClick=${() => doIt(r, 'done', 'Trip finished')}>Drop-off done</button>`}<button class="btn big ghost" onClick=${async () => (await ask('Cancel this buggy request?', { ok: 'Cancel request', danger: true })) && doIt(r, 'cancel', 'Request cancelled')}>Cancel</button></div></section>`)
-      : html`<section class="st-card"><p class="muted">No guests waiting. New requests appear here automatically.</p></section>`}
+  const waitS = r => Math.round((Date.now() - Date.parse(r.created_at)) / 1000);
+  return html`<section class="st-card map-card"><${ResortMap} trips=${open} /><div class="legend small"><span><i class="lg-ping"></i>Guest waiting</span><span><i class="lg-car"></i>Buggy on the way</span><span>Drop-off within 10 min: +12 pts</span></div></section>
+    <h2 class="st-h">Waiting and on the way <span>${open.length}</span></h2>
+    ${open.length ? open.map(r => html`<section class=${'st-card' + (r.status === 'requested' ? ' st-alert' : '')}><div class="st-row"><div><b>${r.pickup} → ${r.dropoff}</b><span class="small muted">${r.guest_name} · ${r.pax} pax${r.driver ? ' · driver ' + r.driver : ''}</span>${r.notes && html`<span class="note-chip">${r.notes}</span>`}</div><div style="display:grid;justify-items:end;gap:4px"><${Pill} s=${r.status === 'requested' ? 'pending' : 'in_progress'}>${r.status === 'requested' ? 'Waiting' : 'On the way'}</${Pill}><span class=${'wait' + (waitS(r) > 600 ? ' over' : '')}>${mmss(waitS(r))}</span></div></div>
+      ${r.status === 'requested' ? html`<${SlideToConfirm} text="Slide to accept trip" onConfirm=${() => doIt(r, 'accept', 'Trip accepted. Drive safe!')} />` : html`<${SlideToConfirm} text="Slide at drop-off" tone="dark" onConfirm=${() => doIt(r, 'done', 'Trip finished')} />`}
+      <button class="btn link" onClick=${async () => (await ask('Cancel this buggy request?', { ok: 'Cancel request', danger: true })) && doIt(r, 'cancel', 'Request cancelled')}>Cancel request</button></section>`)
+      : html`<section class="st-card empty-state"><${Icon} d=${BADGE_ICON.road} size=${30} /><p>No guests waiting. New requests chime and appear here.</p></section>`}
     <h2 class="st-h">Earlier today <span>${past.length}</span></h2>
     ${past.map(r => html`<section class="st-card"><div class="st-row"><div><b>${r.pickup} → ${r.dropoff}</b><span class="small muted">${r.guest_name} · ${r.driver || '—'} · ${fmtTime(r.done_at || r.created_at)}</span></div><${Pill} s=${r.status === 'done' ? 'completed' : 'cancelled'}>${label(r.status)}</${Pill}></div></section>`)}`;
 }
 
-function Atv() {
-  const [d, reload] = useLoad('/staff/atv', 15000); const [ride, setRide] = useState(null); const [rider, setRider] = useState('');
+// ---------- ATVs ----------
+function Atv({ refresh }) {
+  const [d, reload] = useLoad('/staff/atv', 15000); useTick(1000); const [ride, setRide] = useState(null); const [rider, setRider] = useState('');
   if (!d) return html`<p class="muted">Loading fleet…</p>`;
-  const run = (path, msg) => act(() => api('POST', path, { rider }), msg).then(r => { if (r) { setRide(null); setRider(''); reload(); } });
-  return html`<h2 class="st-h">Today's ATV rides <span>${d.rides.length}</span></h2>
-    ${d.rides.map(b => html`<section class="st-card"><div class="st-row"><div><b>${b.slot} · ${b.guest_name}</b><span class="small muted">${b.ref} · ${b.participants} riders</span></div><${Pill} s=${b.status} /></div>${b.status === 'confirmed' && html`<div class="st-btns"><button class="btn big gold" onClick=${() => act(() => api('POST', `/staff/atv/${b.id}/dispatch`), `${b.participants} ATVs out, tracking automatically`).then(() => { playEffect('atv'); reload(); })}>Dispatch ${b.participants} ATVs</button></div>`}</section>`)}
+  const run = (path, msg, fx) => act(() => api('POST', path, { rider }), msg).then(r => { if (r) { fx && playEffect('atv'); setRide(null); setRider(''); reload(); refresh(); } });
+  const out = d.atvs.filter(a => a.status === 'in_use').length;
+  return html`<section class="st-card st-readiness"><${Ring} pct=${d.atvs.filter(a => a.status === 'available').length / d.atvs.length} size=${84} stroke=${9} color="var(--ok)"><b>${d.atvs.filter(a => a.status === 'available').length}</b><span>free</span></${Ring}><div><b>${out} out on the trails</b><span class="small muted">${d.atvs.filter(a => a.status === 'maintenance').length} in the workshop · rides close themselves when time is up</span></div></section>
+    <h2 class="st-h">Today's ATV rides <span>${d.rides.length}</span></h2>
+    ${d.rides.map(b => html`<section class="st-card"><div class="st-row"><div><b>${b.slot} · ${b.guest_name}</b><span class="small muted">${b.ref} · ${b.participants} riders</span></div><${Pill} s=${b.status} /></div>${b.status === 'confirmed' && html`<${SlideToConfirm} text=${`Slide to send ${b.participants} ATVs`} onConfirm=${() => run(`/staff/atv/${b.id}/dispatch`, `${b.participants} ATVs out. Tracking automatically.`, true)} />`}</section>`)}
     <h2 class="st-h">Fleet <span>${d.atvs.filter(a => a.status === 'available').length} free</span></h2>
-    <div class="st-grid">${d.atvs.map(a => html`<div class=${'st-room ' + (a.status === 'in_use' ? 'cleaning' : a.status === 'maintenance' ? 'out_of_order' : 'clean')}><b>${a.code}</b><span>${Number(a.hours).toFixed(1)} h</span><${Pill} s=${a.status} />${a.trip && html`<small>${a.trip.rider} · ${a.trip.mode}</small>`}
-      ${a.status === 'available' && html`<button class="btn sm" onClick=${() => setRide(a)}>Start ride</button>`}${a.status === 'in_use' && html`<button class="btn sm gold" onClick=${() => run(`/staff/atv/${a.id}/end`, `${a.code} back at base`)}>End ride</button>`}${a.status === 'maintenance' && html`<button class="btn sm ghost" onClick=${() => run(`/staff/atv/${a.id}/service`, `${a.code} serviced`)}>Serviced</button>`}</div>`)}</div>
-    ${ride && html`<${Modal} title=${`Start ride on ${ride.code}`} onClose=${() => setRide(null)} footer=${html`<button class="btn big gold" onClick=${() => run(`/staff/atv/${ride.id}/start`, `${ride.code} out on a ride`)}>Start ride</button>`}><${Field} label="Rider name"><input id="atv-rider" value=${rider} onInput=${e => setRider(e.target.value)} /></${Field}></${Modal}>`}`;
+    <div class="st-grid">${d.atvs.map(a => { const t = a.trip; const el = t ? Math.round((Date.now() - Date.parse(t.start_at)) / 1000) : 0; const plan = t?.planned_end ? (Date.parse(t.planned_end) - Date.parse(t.start_at)) / 1000 : 0;
+      return html`<div class=${'st-room ' + (a.status === 'in_use' ? 'cleaning' : a.status === 'maintenance' ? 'out_of_order' : 'clean')}><b>${a.code}</b><span>${Number(a.hours).toFixed(1)} engine h</span><${Pill} s=${a.status} />
+        ${t && html`<small>${t.rider}</small><small class="timer"><i></i>${mmss(el)}${plan ? ` / ${mmss(plan)}` : ''}</small>${plan > 0 && html`<div class="lb-bar"><i style=${`width:${Math.min(100, el / plan * 100)}%`}></i></div>`}`}
+        ${a.status === 'available' && html`<button class="btn sm" onClick=${() => setRide(a)}>Start ride</button>`}${a.status === 'in_use' && html`<button class="btn sm gold" onClick=${() => run(`/staff/atv/${a.id}/end`, `${a.code} back at base`)}>End ride</button>`}${a.status === 'maintenance' && html`<button class="btn sm ghost" onClick=${() => run(`/staff/atv/${a.id}/service`, `${a.code} serviced and ready`)}>Serviced</button>`}</div>`; })}</div>
+    ${ride && html`<${Modal} title=${`Start ride on ${ride.code}`} onClose=${() => setRide(null)} footer=${html`<button class="btn big gold" onClick=${() => run(`/staff/atv/${ride.id}/start`, `${ride.code} out on a ride`, true)}>Start ride</button>`}><${Field} label="Rider name"><input id="atv-rider" value=${rider} onInput=${e => setRider(e.target.value)} /></${Field}></${Modal}>`}`;
 }
 
 // Printable QR codes for each room door (admin)

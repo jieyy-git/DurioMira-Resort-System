@@ -20,7 +20,8 @@ export const TABLES = {
   durian_quotas: { date: 'text!', quota: 'int!' },
   durian_sales: { date: 'text!', variety_id: 'int!>durian_varieties', qty: 'int!', amount: 'real', customer: 'text', type: 'text!', ref: 'text', status: 'text!', created_at: 'text' },
   staff: { name: 'text!', role: 'text!', phone: 'text', email: 'text', shift: 'text', status: 'text!' },
-  tasks: { staff_id: 'int>staff', title: 'text!', area: 'text', due: 'text', priority: 'text', status: 'text!' },
+  tasks: { staff_id: 'int>staff', title: 'text!', area: 'text', due: 'text', priority: 'text', status: 'text!', done_at: 'text' },
+  staff_activity: { staff_id: 'int!>staff', kind: 'text!', label: 'text!', points: 'int!', created_at: 'text!' },
   attendance: { staff_id: 'int!>staff', date: 'text!', time_in: 'text', time_out: 'text', status: 'text!' },
   expenses: { date: 'text!', category: 'text!', description: 'text', amount: 'real!' },
   buggy_requests: { user_id: 'int>users', booking_id: 'int>bookings', guest_name: 'text!', pickup: 'text!', dropoff: 'text!', pax: 'int!', notes: 'text', status: 'text!', staff_id: 'int>staff', created_at: 'text', done_at: 'text' },
@@ -67,6 +68,7 @@ export const nightsBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 
 export const isDay = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && ymd(parseDay(s)) === s;
 const nightsOf = (ci, co) => { const out = []; for (let d = ci; d < co; d = addDays(d, 1)) out.push(d); return out; };
 const eq = (a, b) => a != null && b != null && String(a) === String(b);
+const localDay = iso => iso ? ymd(new Date(iso)) : '';
 const money = n => Math.round(Number(n) * 100) / 100;
 const inSeason = (s, d) => s.durian_season_start && s.durian_season_end && d >= s.durian_season_start && d <= s.durian_season_end;
 const ACTIVE_STAY = ['pending', 'confirmed', 'checked_in'];
@@ -257,6 +259,13 @@ export function createApp(deps) {
     return store.update('bookings', b.id, patch);
   }
 
+  // ----- staff points -----
+  async function award(staff, kind, label, points) {
+    if (!staff) return null;
+    return store.insert('staff_activity', { staff_id: staff.id, kind, label, points, created_at: nowISO() });
+  }
+  const minsSince = iso => iso ? Math.max(0, Math.round((Date.parse(nowISO()) - Date.parse(iso)) / 60000)) : null;
+
   // ----- rooms & housekeeping -----
   async function pickRoom(unitId, bookingId) {
     const [rooms, bk] = await Promise.all([all('rooms'), all('bookings')]);
@@ -279,7 +288,12 @@ export function createApp(deps) {
   async function setRoomStatus(room, hk_status, user, staff) {
     if (!ENUMS['rooms.hk_status'].includes(hk_status)) fail(400, 'Unknown room status');
     if (hk_status === 'inspected' && !(user.role === 'admin' || staff?.role === 'Supervisor')) fail(403, 'Only a supervisor can mark a room inspected');
+    const took = room.hk_status === 'cleaning' && hk_status === 'clean' ? minsSince(room.updated_at) : null;
     const r = await store.update('rooms', room.id, { hk_status, updated_by: staff?.name || user.name, updated_at: nowISO() });
+    if (hk_status === 'clean' && room.hk_status !== 'clean') await award(staff, 'room', took != null ? `Cleaned room ${room.code} in ${took} min` : `Cleaned room ${room.code}`, took != null && took <= 30 ? 15 : 10);
+    if (hk_status === 'cleaning' && room.hk_status !== 'cleaning') await award(staff, 'room_start', `Started cleaning room ${room.code}`, 1);
+    if (hk_status === 'inspected') await award(staff, 'inspect', `Inspected room ${room.code}`, 5);
+    if (hk_status === 'out_of_order') await award(staff, 'report', `Reported room ${room.code} out of order`, 3);
     if (['clean', 'inspected'].includes(hk_status)) for (const t of (await all('tasks')).filter(t => t.area === `Room ${room.code}` && t.status !== 'done')) await store.update('tasks', t.id, { status: 'done' });
     if (hk_status === 'out_of_order') await notify('maintenance', 'warning', `Room ${room.code} out of order`, `Reported by ${staff?.name || user.name}.`);
     return r;
@@ -660,10 +674,10 @@ export function createApp(deps) {
     const inR = d => d >= from && d <= to;
     const stays = bk.filter(b => inR(b.check_in) || inR(b.check_out) || (b.check_in < from && b.check_out > to));
     const actsR = ab.filter(b => inR(b.date));
-    const moves = tx.filter(t => inR(t.created_at.slice(0, 10)));
+    const moves = tx.filter(t => inR(localDay(t.created_at)));
     return {
       period, from, to,
-      bookings: { arrivals: bk.filter(b => inR(b.check_in) && b.status !== 'cancelled').length, departures: bk.filter(b => inR(b.check_out) && b.status !== 'cancelled').length, cancelled: stays.filter(b => b.status === 'cancelled').length, created: bk.filter(b => inR((b.created_at || '').slice(0, 10))).length,
+      bookings: { arrivals: bk.filter(b => inR(b.check_in) && b.status !== 'cancelled').length, departures: bk.filter(b => inR(b.check_out) && b.status !== 'cancelled').length, cancelled: stays.filter(b => b.status === 'cancelled').length, created: bk.filter(b => inR(localDay(b.created_at))).length,
         list: stays.map(b => ({ ref: b.ref, guest: b.guest_name, unit: units.find(u => eq(u.id, b.unit_id))?.name, check_in: b.check_in, check_out: b.check_out, guests: b.guests, status: b.status, total: b.total })) },
       occupancy: await occupancy(from, to),
       activities: { count: actsR.filter(b => b.status !== 'cancelled').length, participants: actsR.filter(b => b.status !== 'cancelled').reduce((a, b) => a + Number(b.participants), 0),
@@ -737,16 +751,44 @@ export function createApp(deps) {
     const { staff } = await staffCtx(user); if (!staff) fail(400, 'Administrators do not clock in');
     const t = today(); const time = new Date(nowISO()).toTimeString().slice(0, 5);
     const rec = (await all('attendance')).find(a => eq(a.staff_id, staff.id) && a.date === t);
-    if (!rec) return store.insert('attendance', { staff_id: staff.id, date: t, time_in: time, time_out: null, status: time > '08:15' ? 'late' : 'present' });
-    if (!rec.time_out) return store.update('attendance', rec.id, { time_out: time });
+    if (!rec) { const late = time > '08:15'; await award(staff, 'clock', late ? `Clocked in at ${time}` : `Clocked in on time (${time})`, late ? 2 : 5); return store.insert('attendance', { staff_id: staff.id, date: t, time_in: time, time_out: null, status: late ? 'late' : 'present' }); }
+    if (!rec.time_out) { await award(staff, 'clock', `Finished shift at ${time}`, 2); return store.update('attendance', rec.id, { time_out: time }); }
     fail(409, 'You have already clocked out today');
   }));
   route('PUT', '/staff/tasks/:id', 'staff', ({ user, params, body }) => serial(async () => {
     const { staff, sup } = await staffCtx(user); const t = await get('tasks', params.id);
     if (!sup && !eq(t.staff_id, staff?.id)) fail(403, 'This task belongs to someone else');
     if (!ENUMS['tasks.status'].includes(body.status)) fail(400, 'Unknown status');
-    return store.update('tasks', t.id, { status: body.status });
+    if (body.status === 'done' && t.status !== 'done') await award(staff, 'task', `Finished: ${t.title}`, t.priority === 'high' ? 15 : t.priority === 'low' ? 5 : 10);
+    return store.update('tasks', t.id, { status: body.status, done_at: body.status === 'done' ? nowISO() : null });
   }));
+  const BADGES = [
+    { id: 'early', name: 'Early bird', hint: 'Clock in by 08:00', test: (a, att) => att?.time_in && att.time_in <= '08:00' },
+    { id: 'rooms', name: 'Room hero', hint: 'Clean 3 rooms in a day', test: a => a.filter(x => x.kind === 'room').length >= 3 },
+    { id: 'speed', name: 'Speed clean', hint: 'Clean a room in 30 min or less', test: a => a.some(x => x.kind === 'room' && x.points >= 15) },
+    { id: 'tasks', name: 'Task crusher', hint: 'Finish 3 tasks in a day', test: a => a.filter(x => x.kind === 'task').length >= 3 },
+    { id: 'welcome', name: 'Warm welcome', hint: 'Check in 2 families', test: a => a.filter(x => x.kind === 'checkin').length >= 2 },
+    { id: 'road', name: 'Road runner', hint: 'Finish 3 buggy trips', test: a => a.filter(x => x.kind === 'buggy').length >= 3 },
+    { id: 'fleet', name: 'Fleet captain', hint: 'Dispatch or service the ATVs 3 times', test: a => a.filter(x => ['atv', 'service'].includes(x.kind)).length >= 3 },
+    { id: 'century', name: 'Century', hint: 'Earn 100 points in a day', test: a => a.reduce((s, x) => s + x.points, 0) >= 100 },
+  ];
+  route('GET', '/staff/pulse', 'staff', async ({ user }) => {
+    const { staff } = await staffCtx(user); const t = today();
+    const [acts, people, att] = await Promise.all([all('staff_activity'), all('staff'), all('attendance')]);
+    const todays = acts.filter(a => localDay(a.created_at) === t);
+    const board = people.filter(p => p.status === 'active').map(p => ({ id: p.id, name: p.name, role: p.role, points: todays.filter(a => eq(a.staff_id, p.id)).reduce((s, a) => s + Number(a.points), 0) })).sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+    const mine = staff ? todays.filter(a => eq(a.staff_id, staff.id)) : [];
+    const myAtt = staff ? att.find(a => eq(a.staff_id, staff.id) && a.date === t) : null;
+    let streak = 0;
+    if (staff) for (let d = myAtt ? t : addDays(t, -1); ; d = addDays(d, -1)) { const a = att.find(x => eq(x.staff_id, staff.id) && x.date === d); if (a && ['present', 'late'].includes(a.status)) streak++; else break; if (streak > 365) break; }
+    return {
+      points: mine.reduce((s, a) => s + Number(a.points), 0), goal: 100, streak,
+      rank: staff ? board.findIndex(b => eq(b.id, staff.id)) + 1 : null,
+      badges: BADGES.map(b => ({ id: b.id, name: b.name, hint: b.hint, earned: !!(staff && b.test(mine, myAtt)) })),
+      board: board.slice(0, 10),
+      feed: acts.slice().sort((a, b) => b.created_at.localeCompare(a.created_at) || Number(b.id) - Number(a.id)).slice(0, 15).map(a => ({ ...a, who: people.find(p => eq(p.id, a.staff_id))?.name })),
+    };
+  });
   const roomView = async () => {
     const [rooms, units, bk] = await Promise.all([all('rooms'), all('units'), all('bookings')]);
     return rooms.map(r => { const g = bk.find(b => b.status === 'checked_in' && eq(b.room_id, r.id)); return { ...r, unit: units.find(u => eq(u.id, r.unit_id))?.name, guest: g ? { name: g.guest_name, ref: g.ref, check_out: g.check_out, guests: g.guests } : null }; });
@@ -772,21 +814,23 @@ export function createApp(deps) {
     if (!['confirmed', 'pending'].includes(b.status)) fail(409, 'This booking cannot be checked in');
     if (b.check_in > today()) fail(409, `Arrival is on ${b.check_in}`);
     const r = await setStayStatus(b, 'checked_in', staff?.name || user.name);
+    await award(staff, 'checkin', `Welcomed ${b.guest_name}`, 8);
     return { ...r, room: r.room_id ? (await store.get('rooms', r.room_id))?.code : null };
   }));
   route('POST', '/staff/bookings/:id/checkout', 'staff', ({ user, params }) => serial(async () => {
     const { staff } = await staffCtx(user, 'frontdesk'); const b = await get('bookings', params.id);
     if (b.status !== 'checked_in') fail(409, 'Guest is not checked in');
+    await award(staff, 'checkout', `Checked out ${b.guest_name}`, 5);
     return setStayStatus(b, 'checked_out', staff?.name || user.name);
   }));
   route('GET', '/staff/buggy', 'staff', async ({ user }) => {
     await staffCtx(user, 'buggy'); const t = today(); const staff = await all('staff');
-    return (await all('buggy_requests')).filter(r => ['requested', 'assigned'].includes(r.status) || (r.created_at || '').slice(0, 10) === t).map(r => ({ ...r, driver: staff.find(s => eq(s.id, r.staff_id))?.name || null })).sort((a, b) => a.created_at.localeCompare(b.created_at));
+    return (await all('buggy_requests')).filter(r => ['requested', 'assigned'].includes(r.status) || localDay(r.created_at) === t).map(r => ({ ...r, driver: staff.find(s => eq(s.id, r.staff_id))?.name || null })).sort((a, b) => a.created_at.localeCompare(b.created_at));
   });
   route('POST', '/staff/buggy/:id/:action', 'staff', ({ user, params }) => serial(async () => {
     const { staff } = await staffCtx(user, 'buggy'); const r = await get('buggy_requests', params.id);
     if (params.action === 'accept') { if (r.status !== 'requested') fail(409, 'Someone has already taken this trip'); return store.update('buggy_requests', r.id, { status: 'assigned', staff_id: staff?.id || null }); }
-    if (params.action === 'done') { if (r.status !== 'assigned') fail(409, 'Accept the trip first'); return store.update('buggy_requests', r.id, { status: 'done', done_at: nowISO() }); }
+    if (params.action === 'done') { if (r.status !== 'assigned') fail(409, 'Accept the trip first'); const m = minsSince(r.created_at); await award(staff, 'buggy', `Drove ${r.guest_name}: ${r.pickup} → ${r.dropoff}${m != null ? ` (${m} min)` : ''}`, m != null && m <= 10 ? 12 : 8); return store.update('buggy_requests', r.id, { status: 'done', done_at: nowISO() }); }
     if (params.action === 'cancel') { if (!['requested', 'assigned'].includes(r.status)) fail(409, 'Trip already finished'); return store.update('buggy_requests', r.id, { status: 'cancelled' }); }
     fail(404, 'Unknown action');
   }));
@@ -799,14 +843,15 @@ export function createApp(deps) {
   route('POST', '/staff/atv/:id/:action', 'staff', ({ user, params, body }) => serial(async () => {
     const { staff } = await staffCtx(user, 'atv');
     if (params.action === 'start') return startTrip(params.id, { rider: String(body.rider || '').trim() || 'Walk-in rider', mode: 'manual', minutes: body.minutes ? Number(body.minutes) : null });
-    if (params.action === 'end') { const trip = (await all('atv_trips')).find(t => eq(t.atv_id, params.id) && !t.end_at); if (!trip) fail(409, 'This ATV has no open ride'); await endTrip(trip); return store.get('atvs', params.id); }
-    if (params.action === 'service') { const a = await get('atvs', params.id); if (a.status === 'in_use') fail(409, 'End the ride first'); return store.update('atvs', a.id, { status: 'available', service_hours: a.hours, notes: `Serviced ${today()} by ${staff?.name || user.name}` }); }
+    if (params.action === 'end') { const trip = (await all('atv_trips')).find(t => eq(t.atv_id, params.id) && !t.end_at); if (!trip) fail(409, 'This ATV has no open ride'); await endTrip(trip); await award(staff, 'atv', `Brought ${(await store.get('atvs', params.id))?.code} back safely`, 3); return store.get('atvs', params.id); }
+    if (params.action === 'service') { const a = await get('atvs', params.id); if (a.status === 'in_use') fail(409, 'End the ride first'); await award(staff, 'service', `Serviced ${a.code}`, 6); return store.update('atvs', a.id, { status: 'available', service_hours: a.hours, notes: `Serviced ${today()} by ${staff?.name || user.name}` }); }
     if (params.action === 'dispatch') {
       const b = await get('activity_bookings', params.id); if (b.status !== 'confirmed') fail(409, 'Only confirmed rides can be dispatched');
       const a = await get('activities', b.activity_id);
       const free = (await all('atvs')).filter(x => x.status === 'available').sort((x, y) => Number(x.hours) - Number(y.hours));
       if (free.length < Number(b.participants)) fail(409, `Need ${b.participants} ATVs, only ${free.length} available`);
       for (let i = 0; i < Number(b.participants); i++) await startTrip(free[i].id, { rider: `${b.guest_name} #${i + 1}`, activity_booking_id: b.id, mode: 'auto', minutes: Number(a.duration_min) });
+      await award(staff, 'atv', `Sent ${b.participants} ATVs out for ${b.guest_name}`, 6);
       return store.update('activity_bookings', b.id, { status: 'in_progress' });
     }
     fail(404, 'Unknown action');
