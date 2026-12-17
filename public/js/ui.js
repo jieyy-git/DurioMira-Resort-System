@@ -66,7 +66,8 @@ export const Pill = ({ s, children }) => html`<span class=${'pill ' + s}>${child
 
 // Generic form for admin CRUD: fields = [{k, label, type, options, required, min, step}]
 export function FormModal({ title, fields, initial = {}, onSubmit, onClose, submitLabel = 'Save' }) {
-  const [v, setV] = useState(() => Object.fromEntries(fields.map(f => [f.k, initial[f.k] ?? f.default ?? ''])));
+  const first = f => f.type === 'select' && f.required && f.options?.length ? (typeof f.options[0] === 'object' ? f.options[0].value : f.options[0]) : '';
+  const [v, setV] = useState(() => Object.fromEntries(fields.map(f => [f.k, initial[f.k] ?? f.default ?? first(f)])));
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const submit = async e => {
     e?.preventDefault(); setErr('');

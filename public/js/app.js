@@ -1,6 +1,6 @@
 import { html, useState, useEffect, Toasts, AskHost, toast } from './ui.js';
 import { render } from '../vendor/preact-htm.js';
-import { initApi, api, setToken, hasToken, MODE } from './api.js';
+import { initApi, api, setToken, hasToken, MODE, resetLocalDemo } from './api.js';
 import { onSound, toggleSound, setVolume, armAmbient } from './sound.js';
 import { GuestNav, GuestSite, Account, LoginModal, Footer } from './guest.js';
 import { Admin, AdminLogin } from './admin.js';
@@ -40,7 +40,7 @@ function App() {
   const openLogin = then => setLogin({ then: typeof then === 'function' ? then : null });
   const done = res => { setToken(res.token); setUser(res.user); const t = login?.then; setLogin(null); toast(`Welcome, ${res.user.name}`); if (t) setTimeout(t, 50); };
   const logout = async () => { setToken(null); setUser(null); toast('Signed out'); if (r.area === 'admin') go('admin'); };
-  const banner = MODE !== 'server' && html`<div class="demo-banner">${MODE === 'artifact' ? 'Live demo: the rules run in your browser and bookings are saved to this page\'s shared database.' : 'Offline demo: changes are kept in memory until you reload.'} Sample data for demonstration.</div>`;
+  const banner = MODE !== 'server' && html`<div class="demo-banner">${MODE === 'artifact' ? 'Live demo: the rules run in your browser and bookings are saved to this page\'s shared database.' : 'Live demo: everything runs in your browser and your changes are saved on this device. Sample data refreshes each day.'} Sample data for demonstration.${MODE === 'memory' ? html` <button class="btn link" style="min-height:0;padding:0 4px" onClick=${resetLocalDemo}>Reset demo</button>` : ''}</div>`;
 
   if (r.area === 'owner') return html`${banner}<${OwnerPage} /><${Toasts} /><${AskHost} />`;
   if (r.area === 'staff') return html`${banner}${user && ['staff', 'admin'].includes(user.role) ? html`<${StaffApp} page=${r.page} roomCode=${r.room} onLogout=${() => { setToken(null); setUser(null); }} />` : html`<${StaffLogin} onDone=${res => { setToken(res.token); setUser(res.user); toast(`Welcome, ${res.user.name}`); }} />`}<${Toasts} /><${AskHost} />`;

@@ -10,6 +10,13 @@ A full-stack web application for **DurioMira Farm Resort, Hulu Langat**. It has 
 
 Photos come from the official site, [duriomira.my](https://duriomira.my). Prices, guests, stock levels and staff names are **sample data for demonstration**.
 
+## Live demo (GitHub Pages)
+
+Every push to `main` publishes `public/` to GitHub Pages using `.github/workflows/pages.yml`. Without the Node server, the app runs the same rules from `shared/core.js` in the browser and saves the demo data in the visitor's browser. Press **Reset demo** in the yellow bar to start over. For real multi-user use with a shared database and server-side security, run the Node server below.
+
+- Guest site: `https://<user>.github.io/DurioMira-Resort-System/`
+- Admin: `…/#admin` · Staff app: `…/#staff` · Owner finance: `…/#owner`
+
 ## Run it
 
 You need **Node.js 22.5 or newer** (it uses the built-in `node:sqlite`).

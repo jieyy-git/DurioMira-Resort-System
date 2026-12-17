@@ -9,6 +9,8 @@ export let MODE = 'server';
 let token = null;
 let local = null;
 const TOKEN_KEY = 'dm_token';
+const LOCAL_KEY = 'dm_demo_db', LOCAL_VER = 3;
+export const resetLocalDemo = () => { try { localStorage.removeItem(LOCAL_KEY); sessionStorage.removeItem(TOKEN_KEY); } catch {} location.reload(); };
 try { token = sessionStorage.getItem(TOKEN_KEY); } catch {}
 export const hasToken = () => !!token;
 export const setToken = t => { token = t; try { t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY); } catch {} };
@@ -48,7 +50,15 @@ export async function initApi(onStatus) {
   } catch {}
   const art = window.claude ? await loadArtifactDb(onStatus).catch(e => (console.error(e), null)) : null;
   if (art && !art.empty) { MODE = 'artifact'; local = createApp(demoDeps(art.store)); return { mode: MODE }; }
-  MODE = 'memory'; const store = new MemoryStore(); await seedLocal(store); local = createApp(demoDeps(store));
+  // Static hosting (GitHub Pages) or opened from files: same rules, data saved in this browser.
+  MODE = 'memory';
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(LOCAL_KEY) || 'null'); } catch {}
+  let store;
+  if (saved && saved.v === LOCAL_VER && saved.day === ymd(new Date())) store = new MemoryStore(saved.data);
+  else { store = new MemoryStore(); await seedLocal(store); }
+  let t = null; const persist = () => { t = null; try { localStorage.setItem(LOCAL_KEY, JSON.stringify({ v: LOCAL_VER, day: ymd(new Date()), data: store.dump() })); } catch {} };
+  store.onChange = () => { if (!t) t = setTimeout(persist, 300); }; persist();
+  local = createApp(demoDeps(store));
   return { mode: MODE };
 }
 async function seedLocal(store) { const { seedDatabase } = await import('../shared/seed.js'); await seedDatabase(store, { hash: sha, today: ymd(new Date()) }); }
