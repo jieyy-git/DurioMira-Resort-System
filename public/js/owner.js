@@ -28,7 +28,7 @@ export function OwnerVault({ standalone }) {
 }
 
 function Unlock({ onOpen, standalone }) {
-  const [email, setEmail] = useState('owner@duriomira.my'); const [pw, setPw] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [shake, setShake] = useState(false);
+  const [email, setEmail] = useState('owner@gmail.my'); const [pw, setPw] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [shake, setShake] = useState(false);
   const submit = async e => {
     e.preventDefault(); setErr(''); setBusy(true);
     try { const r = await api('POST', '/auth/login', { email, password: pw, portal: 'owner' }, { token: null }); ownerToken = r.token; ownerUntil = Date.now() + 30 * 60e3; setPw(''); toast(`Welcome, ${r.user.name}`); onOpen(); }
@@ -42,7 +42,7 @@ function Unlock({ onOpen, standalone }) {
     <${Field} label="Owner password"><input type="password" autocomplete="current-password" value=${pw} onInput=${e => setPw(e.target.value)} /></${Field}>
     ${err && html`<div class="err" role="alert">${err}</div>`}
     <button class="btn gold big" disabled=${busy || !pw}>${busy ? 'Checking…' : 'Unlock finance'}</button>
-    <p class="small muted">Demo owner: owner@duriomira.my / Owner1234. The unlock is never saved: reloading the page locks it again.</p>
+    <p class="small muted">Demo owner: owner@gmail.my / Owner1234. The unlock is never saved: reloading the page locks it again.</p>
   </form></div>`;
 }
 

@@ -12,15 +12,15 @@ async function setup() {
   const app = createApp({ store, hashPassword: async p => 'h:' + p, verifyPassword: async (p, h) => h === 'h:' + p, signToken: u => 't' + u.id, verifyToken: t => /^t\d+$/.test(t) ? { id: Number(t.slice(1)) } : null, today: () => T });
   const call = (m, p, body, token) => app.handle(m, p, { body, token, query: Object.fromEntries(new URLSearchParams(p.split('?')[1] || '')) }).then(r => ({ ...r }));
   const login = async (email, password, portal) => (await call('POST', '/auth/login', { email, password, portal })).data.token;
-  return { store, call, admin: await login('admin@duriomira.my', 'Admin1234', 'admin'), guest: await login('guest@duriomira.my', 'Guest1234') };
+  return { store, call, admin: await login('admin@gmail.my', 'Admin1234', 'admin'), guest: await login('guest@gmail.my', 'Guest1234') };
 }
 
 test('guests cannot reach admin routes; wrong passwords fail', async () => {
   const { call, guest } = await setup();
   assert.equal((await call('GET', '/admin/overview', null, guest)).status, 403);
   assert.equal((await call('GET', '/admin/overview')).status, 401);
-  assert.equal((await call('POST', '/auth/login', { email: 'admin@duriomira.my', password: 'nope' })).status, 401);
-  assert.equal((await call('POST', '/auth/login', { email: 'guest@duriomira.my', password: 'Guest1234', portal: 'admin' })).status, 403);
+  assert.equal((await call('POST', '/auth/login', { email: 'admin@gmail.my', password: 'nope' })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { email: 'guest@gmail.my', password: 'Guest1234', portal: 'admin' })).status, 403);
 });
 
 test('privacy cap blocks a unit once 3-4 families are booked', async () => {
@@ -96,21 +96,21 @@ test('validation rejects bad input', async () => {
 
 test('staff only see the screens of their role', async () => {
   const { call } = await setup();
-  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  const sec = (await call('POST', '/auth/login', { email: 'hamdan@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const sec = (await call('POST', '/auth/login', { email: 'hamdan@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
   assert.deepEqual((await call('GET', '/staff/me', null, hk)).data.screens, ['today', 'rooms']);
   assert.equal((await call('GET', '/staff/inventory', null, hk)).status, 403);
   assert.equal((await call('GET', '/staff/rooms', null, hk)).status, 200);
   assert.equal((await call('GET', '/staff/frontdesk', null, hk)).status, 403);
   assert.equal((await call('GET', '/staff/rooms', null, sec)).status, 403);
   assert.equal((await call('GET', '/admin/overview', null, hk)).status, 403);
-  assert.equal((await call('POST', '/auth/login', { email: 'guest@duriomira.my', password: 'Guest1234', portal: 'staff' })).status, 403);
+  assert.equal((await call('POST', '/auth/login', { email: 'guest@gmail.my', password: 'Guest1234', portal: 'staff' })).status, 403);
 });
 
 test('check-in assigns a room; check-out makes it dirty and creates a cleaning task', async () => {
   const { call, store } = await setup();
-  const fd = (await call('POST', '/auth/login', { email: 'nadia@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const fd = (await call('POST', '/auth/login', { email: 'nadia@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
   const arr = (await call('GET', '/staff/frontdesk', null, fd)).data.arrivals[0];
   assert.ok(arr, 'an arrival today');
   const ci = await call('POST', `/staff/bookings/${arr.id}/checkin`, {}, fd);
@@ -132,7 +132,7 @@ test('only checked-in guests can call a buggy; drivers accept and finish trips',
   assert.equal((await call('POST', '/buggy', { pickup: 'Cafe', dropoff: 'Lobby', pax: 2 }, guest)).status, 409);
   const reg = (await call('POST', '/auth/register', { name: 'New Guest', email: 'new@x.my', password: 'abcd1234' })).data.token;
   assert.equal((await call('POST', '/buggy', { pickup: 'Cafe', dropoff: 'Lobby', pax: 2 }, reg)).status, 403);
-  const drv = (await call('POST', '/auth/login', { email: 'hamdan@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const drv = (await call('POST', '/auth/login', { email: 'hamdan@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
   assert.equal((await call('POST', `/staff/buggy/${r.data.id}/accept`, {}, drv)).data.status, 'assigned');
   assert.equal((await call('POST', `/staff/buggy/${r.data.id}/done`, {}, drv)).data.status, 'done');
   void store;
@@ -140,7 +140,7 @@ test('only checked-in guests can call a buggy; drivers accept and finish trips',
 
 test('staff earn points for their work and appear on the leaderboard', async () => {
   const { call, store } = await setup();
-  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
   const before = (await call('GET', '/staff/pulse', null, hk)).data;
   const room = (await store.all('rooms')).find(r => r.hk_status === 'dirty');
   await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'cleaning' }, hk);
@@ -158,17 +158,17 @@ test('money is owner-only, and owner login is separate', async () => {
   assert.equal((await call('GET', '/owner/finance', null, admin)).status, 403);
   assert.equal((await call('GET', '/admin/overview', null, admin)).data.totals.revenue_month, undefined);
   assert.equal((await call('GET', '/admin/reports?period=monthly', null, admin)).data.revenue, undefined);
-  assert.equal((await call('POST', '/auth/login', { email: 'admin@duriomira.my', password: 'Admin1234', portal: 'owner' })).status, 403);
-  assert.equal((await call('POST', '/auth/login', { email: 'owner@duriomira.my', password: 'wrong', portal: 'owner' })).status, 401);
-  const owner = (await call('POST', '/auth/login', { email: 'owner@duriomira.my', password: 'Owner1234', portal: 'owner' })).data.token;
+  assert.equal((await call('POST', '/auth/login', { email: 'admin@gmail.my', password: 'Admin1234', portal: 'owner' })).status, 403);
+  assert.equal((await call('POST', '/auth/login', { email: 'owner@gmail.my', password: 'wrong', portal: 'owner' })).status, 401);
+  const owner = (await call('POST', '/auth/login', { email: 'owner@gmail.my', password: 'Owner1234', portal: 'owner' })).data.token;
   const s = await call('GET', '/owner/summary', null, owner);
   assert.equal(s.status, 200); assert.equal(s.data.months.length, 6); assert.ok(s.data.year.income > 0);
 });
 
 test('only the supervisor can open stock; supervisors assign timed tasks', async () => {
   const { call, store } = await setup();
-  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  const sup = (await call('POST', '/auth/login', { email: 'farid@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const sup = (await call('POST', '/auth/login', { email: 'farid@gmail.my', password: 'Staff1234', portal: 'staff' })).data.token;
   const inv = (await call('GET', '/staff/inventory', null, sup)).data;
   const towels = inv.items.find(i => i.name === 'Bath towels');
   assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 3, reason: 'Room GC1' }, hk)).status, 403);

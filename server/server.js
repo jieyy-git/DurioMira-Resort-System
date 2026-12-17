@@ -74,4 +74,4 @@ app.all('/api/*', (req, res) => exclusive(async () => {
 app.use(express.static(join(ROOT, 'public'), { extensions: ['html'] }));
 app.get('*', (req, res) => res.sendFile(join(ROOT, 'public', 'index.html')));
 
-app.listen(PORT, () => console.log(`DurioMira running at http://localhost:${PORT}\n  Admin: admin@duriomira.my / Admin1234\n  Guest: guest@duriomira.my / Guest1234`));
+app.listen(PORT, () => console.log(`DurioMira running at http://localhost:${PORT}\n  Admin: admin@gmail.my / Admin1234\n  Guest: guest@gmail.my / Guest1234`));

@@ -97,7 +97,7 @@ export function validate(table, body, { partial = false } = {}) {
     const en = ENUMS[`${table}.${k}`];
     if (en && !en.includes(v)) { errs.push(`${k} must be one of: ${en.join(', ')}`); continue; }
     if (/(^|_)(date|check_in|check_out|due|durian_season_start|durian_season_end)$/.test(k) && v && !isDay(v)) { errs.push(`${k} must be a valid date (YYYY-MM-DD)`); continue; }
-    if (k === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { errs.push('email is not valid'); continue; }
+    if (k === 'email' && v) { v = v.toLowerCase(); if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { errs.push('email is not valid'); continue; } }
     if (['due_time', 'time_in', 'time_out'].includes(k) && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { errs.push(`${k.replace('_', ' ')} must be a time like 14:30`); continue; }
     out[k] = v;
   }
@@ -225,7 +225,7 @@ export function createApp(deps) {
   async function createStay(body, user, { admin = false } = {}) {
     const b = {
       unit_id: body.unit_id, check_in: body.check_in, check_out: body.check_out, guests: Number(body.guests),
-      guest_name: String(body.guest_name || user?.name || '').trim(), email: String(body.email || user?.email || '').trim(),
+      guest_name: String(body.guest_name || user?.name || '').trim(), email: String(body.email || user?.email || '').trim().toLowerCase(),
       phone: body.phone || user?.phone || null, requests: body.requests ? String(body.requests).slice(0, 1000) : null,
       user_id: admin ? (body.user_id || null) : user.id,
     };
@@ -327,7 +327,7 @@ export function createApp(deps) {
   }
   async function createActivityBooking(body, user, { admin = false } = {}) {
     const b = { activity_id: body.activity_id, date: body.date, slot: body.slot, participants: Number(body.participants),
-      guest_name: String(body.guest_name || user?.name || '').trim(), email: String(body.email || user?.email || '').trim(),
+      guest_name: String(body.guest_name || user?.name || '').trim(), email: String(body.email || user?.email || '').trim().toLowerCase(),
       requests: body.requests ? String(body.requests).slice(0, 1000) : null, user_id: admin ? (body.user_id || null) : user.id };
     if (!b.guest_name) fail(400, 'Guest name is required');
     const { a, slot, total } = await checkActivity(b, { admin });
@@ -467,7 +467,7 @@ export function createApp(deps) {
     return { season_start: s.durian_season_start, season_end: s.durian_season_end, free_per_stay: s.free_durians_per_stay, quota: await durianQuota(date), varieties: (await all('durian_varieties')).map(v => ({ id: v.id, name: v.name, grade: v.grade, price: v.price, available: Number(v.stock) > 0, stock: v.stock, notes: v.notes })) };
   });
   route('POST', '/contact', null, async ({ body }) => serial(async () => {
-    const name = String(body.name || '').trim(), email = String(body.email || '').trim(), message = String(body.message || '').trim();
+    const name = String(body.name || '').trim(), email = String(body.email || '').trim().toLowerCase(), message = String(body.message || '').trim();
     if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || message.length < 5) fail(400, 'Please give your name, a valid email and a message');
     await notify('enquiry', 'info', `Enquiry from ${name}`, `${email}: ${message.slice(0, 400)}`);
     return { ok: true };
@@ -579,7 +579,7 @@ export function createApp(deps) {
   route('PUT', '/admin/bookings/:id', 'admin', ({ body, params, user }) => serial(async () => {
     const b = await get('bookings', params.id);
     const next = { ...b };
-    for (const k of ['unit_id', 'check_in', 'check_out', 'guests', 'guest_name', 'email', 'phone', 'requests']) if (body[k] !== undefined) next[k] = k === 'guests' ? Number(body[k]) : body[k];
+    for (const k of ['unit_id', 'check_in', 'check_out', 'guests', 'guest_name', 'email', 'phone', 'requests']) if (body[k] !== undefined) next[k] = k === 'guests' ? Number(body[k]) : k === 'email' ? String(body[k]).trim().toLowerCase() : body[k];
     const changed = ['unit_id', 'check_in', 'check_out', 'guests'].some(k => String(next[k]) !== String(b[k]));
     let patch = { guest_name: next.guest_name, email: next.email, phone: next.phone, requests: next.requests };
     if (!String(next.guest_name || '').trim()) fail(400, 'Guest name is required');

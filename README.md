@@ -23,10 +23,10 @@ On the first run the server creates `data/duriomira.db` and loads sample data.
 
 | Portal | URL | Email | Password |
 |---|---|---|---|
-| Admin dashboard | `/#admin` | admin@duriomira.my | Admin1234 |
-| Guest | `/` (Sign in) | guest@duriomira.my | Guest1234 |
-| Owner finance | `/#owner`, or Finance in the dashboard | owner@duriomira.my | Owner1234 |
-| Staff app | `/#staff` | farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my | Staff1234 |
+| Admin dashboard | `/#admin` | admin@gmail.my | Admin1234 |
+| Guest | `/` (Sign in) | guest@gmail.my | Guest1234 |
+| Owner finance | `/#owner`, or Finance in the dashboard | owner@gmail.my | Owner1234 |
+| Staff app | `/#staff` | farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @gmail.my | Staff1234 |
 
 Other commands:
 

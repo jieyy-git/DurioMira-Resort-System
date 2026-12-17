@@ -22,7 +22,7 @@ const Icon = ({ d }) => html`<svg width="20" height="20" viewBox="0 0 24 24" fil
 const run = async (fn, ok) => { try { const r = await fn(); if (ok) toast(ok); return r; } catch (e) { toast(e.message, 'error'); throw e; } };
 
 export function AdminLogin({ onDone }) {
-  const [f, setF] = useState({ email: 'admin@duriomira.my', password: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ email: 'admin@gmail.my', password: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const submit = async e => { e.preventDefault(); setErr(''); setBusy(true); try { onDone(await api('POST', '/auth/login', { ...f, portal: 'admin' })); } catch (x) { setErr(x.message); } finally { setBusy(false); } };
   return html`<div class="login-wrap"><div class="art"><img src=${IMG('pool')} alt="Pool pavilion at DurioMira" /></div>
     <form onSubmit=${submit}><a class="logo" href="#home" style="color:var(--forest)"><${Logo} /> DurioMira</a>
@@ -31,7 +31,7 @@ export function AdminLogin({ onDone }) {
       <${Field} label="Password"><input type="password" autocomplete="current-password" value=${f.password} onInput=${e => setF({ ...f, password: e.target.value })} /></${Field}>
       ${err && html`<div class="err" role="alert">${err}</div>`}
       <button class="btn" disabled=${busy}>${busy ? 'Signing in…' : 'Sign in to dashboard'}</button>
-      <p class="small muted">Demo administrator: admin@duriomira.my / Admin1234</p></form></div>`;
+      <p class="small muted">Demo administrator: admin@gmail.my / Admin1234</p></form></div>`;
 }
 
 export function Admin({ page, user, onLogout }) {

@@ -342,7 +342,7 @@ export function LoginModal({ onClose, onDone, portal }) {
       <${Field} label="Password" hint=${mode === 'register' ? 'At least 8 characters with letters and a number' : ''}><input type="password" autocomplete=${mode === 'login' ? 'current-password' : 'new-password'} value=${f.password} onInput=${e => setF({ ...f, password: e.target.value })} /></${Field}>
       <button type="submit" hidden></button></form>
     ${err && html`<div class="err" role="alert">${err}</div>`}
-    <p class="small muted">Demo guest: guest@duriomira.my / Guest1234</p>
+    <p class="small muted">Demo guest: guest@gmail.my / Guest1234</p>
     <p class="small">${mode === 'login' ? html`New here? <button class="btn link" onClick=${() => setMode('register')}>Create an account</button>` : html`Have an account? <button class="btn link" onClick=${() => setMode('login')}>Sign in</button>`}</p>
   </${Modal}>`;
 }

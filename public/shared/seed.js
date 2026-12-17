@@ -3,11 +3,11 @@
 import { createApp, addDays } from './core.js';
 
 export const DEMO_ACCOUNTS = [
-  { name: 'Resort Admin', email: 'admin@duriomira.my', password: 'Admin1234', role: 'admin', phone: '60193214239' },
-  { name: 'Aina Rahman', email: 'guest@duriomira.my', password: 'Guest1234', role: 'guest', phone: '0123456789' },
-  { name: "Dato' Haji Razali", email: 'owner@duriomira.my', password: 'Owner1234', role: 'owner', phone: null },
+  { name: 'Resort Admin', email: 'admin@gmail.my', password: 'Admin1234', role: 'admin', phone: '60193214239' },
+  { name: 'Aina Rahman', email: 'guest@gmail.my', password: 'Guest1234', role: 'guest', phone: '0123456789' },
+  { name: "Dato' Haji Razali", email: 'owner@gmail.my', password: 'Owner1234', role: 'owner', phone: null },
 ];
-// Staff logins (password Staff1234): farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my
+// Staff logins (password Staff1234): farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @gmail.my
 
 export async function seedDatabase(store, { hash, today }) {
   const T = today;
@@ -97,15 +97,15 @@ export async function seedDatabase(store, { hash, today }) {
   ]);
 
   const staff = await ins('staff', [
-    { name: 'Farid Hassan', role: 'Supervisor', phone: '012-111 2233', email: 'farid@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Nadia Yusof', role: 'Front Desk', phone: '012-222 3344', email: 'nadia@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Kevin Lee', role: 'Front Desk', phone: '012-333 4455', email: 'kevin@duriomira.my', shift: 'Evening 14:00-23:00', status: 'active' },
-    { name: 'Salmah Ismail', role: 'Housekeeping', phone: '013-444 5566', email: 'salmah@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Farid Hassan', role: 'Supervisor', phone: '012-111 2233', email: 'farid@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Nadia Yusof', role: 'Front Desk', phone: '012-222 3344', email: 'nadia@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Kevin Lee', role: 'Front Desk', phone: '012-333 4455', email: 'kevin@gmail.my', shift: 'Evening 14:00-23:00', status: 'active' },
+    { name: 'Salmah Ismail', role: 'Housekeeping', phone: '013-444 5566', email: 'salmah@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Mary Joseph', role: 'Housekeeping', phone: '013-555 6677', email: null, shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Aziz Hamid', role: 'Housekeeping', phone: '013-666 7788', email: null, shift: 'Day 08:00-17:00', status: 'on_leave' },
-    { name: 'Ravi Shankar', role: 'Maintenance / ATV', phone: '014-777 8899', email: 'ravi@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Ravi Shankar', role: 'Maintenance / ATV', phone: '014-777 8899', email: 'ravi@gmail.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Faizal Omar', role: 'Maintenance / ATV', phone: '014-888 9900', email: null, shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Hamdan Said', role: 'Security / Buggy', phone: '016-999 0011', email: 'hamdan@duriomira.my', shift: 'Night 19:00-07:00', status: 'active' },
+    { name: 'Hamdan Said', role: 'Security / Buggy', phone: '016-999 0011', email: 'hamdan@gmail.my', shift: 'Night 19:00-07:00', status: 'active' },
     { name: 'Ah Seng Tan', role: 'Security / Buggy', phone: '016-000 1122', email: null, shift: 'Day 07:00-19:00', status: 'active' },
   ]);
   const st = i => staff[i].id;
