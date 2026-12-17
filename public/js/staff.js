@@ -92,6 +92,7 @@ export function StaffLogin({ onDone }) {
     <${Field} label="Password"><input type="password" autocomplete="current-password" value=${f.password} onInput=${e => setF({ ...f, password: e.target.value })} /></${Field}>
     ${err && html`<div class="err" role="alert">${err}</div>`}
     <button class="btn gold big" disabled=${busy}>${busy ? 'Signing in…' : 'Sign in'}</button>
+    <p class="small"><a href="#admin" style="color:var(--gold2)">Admin dashboard</a> · <a href="#home" style="color:var(--gold2)">Resort website</a></p>
     <div class="who"><span class="small">Demo: tap a role to fill its login</span>${[['farid', 'Supervisor'], ['nadia', 'Front desk'], ['salmah', 'Housekeeping'], ['ravi', 'ATV & maintenance'], ['hamdan', 'Buggy & security']].map(([n, r]) => html`<button type="button" class="who-chip" onClick=${() => quick(`${n}@gmail.my`)}><b>${n[0].toUpperCase() + n.slice(1)}</b><span>${r}</span></button>`)}</div>
   </form></div>`;
 }
@@ -119,6 +120,7 @@ export function StaffApp({ page, roomCode, onLogout }) {
       <div class="st-score">
         ${pulse && html`${pulse.streak > 0 && html`<div class="chip-streak" title="Days in a row on shift"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4 5 6 5 11a5 5 0 01-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-7 1-10z"/></svg>${pulse.streak}</div>`}
 `}
+        <a class="btn sm light" href="#admin" title="Go to the admin dashboard">Dashboard</a>
         <button class="btn sm light" aria-label="Sign out" onClick=${async () => (await ask('Sign out of the staff app?', { ok: 'Sign out' })) && onLogout()}>Exit</button>
       </div></header>
     <main class="st-main"><${P} me=${me} pulse=${pulse} refresh=${refresh} roomCode=${roomCode} /></main>
