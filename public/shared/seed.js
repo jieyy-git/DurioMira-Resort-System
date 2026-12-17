@@ -7,7 +7,7 @@ export const DEMO_ACCOUNTS = [
   { name: 'Aina Rahman', email: 'guest@duriomira.my', password: 'Guest1234', role: 'guest', phone: '0123456789' },
   { name: "Dato' Haji Razali", email: 'owner@duriomira.my', password: 'Owner1234', role: 'owner', phone: null },
 ];
-// Staff logins (password Staff1234): rosli@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my
+// Staff logins (password Staff1234): farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my
 
 export async function seedDatabase(store, { hash, today }) {
   const T = today;
@@ -97,7 +97,7 @@ export async function seedDatabase(store, { hash, today }) {
   ]);
 
   const staff = await ins('staff', [
-    { name: 'Rosli Ahmad', role: 'Supervisor', phone: '012-111 2233', email: 'rosli@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Farid Hassan', role: 'Supervisor', phone: '012-111 2233', email: 'farid@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Nadia Yusof', role: 'Front Desk', phone: '012-222 3344', email: 'nadia@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Kevin Lee', role: 'Front Desk', phone: '012-333 4455', email: 'kevin@duriomira.my', shift: 'Evening 14:00-23:00', status: 'active' },
     { name: 'Salmah Ismail', role: 'Housekeeping', phone: '013-444 5566', email: 'salmah@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },

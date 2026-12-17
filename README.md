@@ -26,7 +26,7 @@ On the first run the server creates `data/duriomira.db` and loads sample data.
 | Admin dashboard | `/#admin` | admin@duriomira.my | Admin1234 |
 | Guest | `/` (Sign in) | guest@duriomira.my | Guest1234 |
 | Owner finance | `/#owner`, or Finance in the dashboard | owner@duriomira.my | Owner1234 |
-| Staff app | `/#staff` | rosli@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my | Staff1234 |
+| Staff app | `/#staff` | farid@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my | Staff1234 |
 
 Other commands:
 
@@ -83,7 +83,7 @@ The proposal's problem was that daily work ran on WhatsApp, printed logs and a s
 
 | Role | Screens | What they do |
 |---|---|---|
-| Supervisor | Today, Rooms, Front desk, Buggy, ATVs | Everything below, plus marking rooms *inspected* and seeing all open tasks |
+| Supervisor (Farid) | Today, Rooms, Front desk, Buggy, ATVs, Stock | Everything below, plus marking rooms *inspected*, assigning timed tasks, seeing all open tasks, and the **Stock** screen (supervisor only) |
 | Front Desk | Today, Front desk, Buggy | Check guests in (a ready room is assigned automatically) and out |
 | Housekeeping | Today, Rooms | Scan the QR on a door (or type the code), then Start cleaning, Mark clean, or Report out of order |
 | Maintenance / ATV | Today, ATVs, Rooms | Dispatch ATV bookings, start and end rides, mark ATVs serviced |
@@ -94,7 +94,7 @@ Every role also has **Today**: clock in and out, and a list of their own tasks w
 **Making it easy to use.**
 - **Slide-to-confirm** for clock in/out, check-in, starting and finishing cleaning, accepting buggy trips and dispatching ATVs, so nothing is triggered by accident. **Swipe** a task right to finish it, or left to start it.
 - **Every task has a due date and time.** Tasks are sorted by when they're due and show "in 25 min" or a red "overdue 40 min". Supervisors assign tasks with a time straight from their phone.
-- **Stock screen** for every role: search and filter items, see the level against the minimum, and record **Used** or **Received** with a quantity stepper and a reason. The office inventory updates at once, and low stock raises an alert.
+- **Stock screen** for the **Supervisor only**: search and filter items, see the level against the minimum, and record **Used** or **Received** with a quantity stepper and a reason. The office inventory updates at once, and low stock raises an alert.
 - A **shift progress ring**, **live cleaning timers** against a 30-minute target, ride timers on each ATV, an **animated resort map** for buggy trips, **badges**, a **team activity feed**, and a key-card style welcome screen after check-in.
 
 How it connects:

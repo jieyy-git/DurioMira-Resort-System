@@ -92,7 +92,7 @@ export function StaffLogin({ onDone }) {
     <${Field} label="Password"><input type="password" autocomplete="current-password" value=${f.password} onInput=${e => setF({ ...f, password: e.target.value })} /></${Field}>
     ${err && html`<div class="err" role="alert">${err}</div>`}
     <button class="btn gold big" disabled=${busy}>${busy ? 'Signing in…' : 'Sign in'}</button>
-    <div class="who"><span class="small">Demo: tap a role to fill its login</span>${[['rosli', 'Supervisor'], ['nadia', 'Front desk'], ['salmah', 'Housekeeping'], ['ravi', 'ATV & maintenance'], ['hamdan', 'Buggy & security']].map(([n, r]) => html`<button type="button" class="who-chip" onClick=${() => quick(`${n}@duriomira.my`)}><b>${n[0].toUpperCase() + n.slice(1)}</b><span>${r}</span></button>`)}</div>
+    <div class="who"><span class="small">Demo: tap a role to fill its login</span>${[['farid', 'Supervisor'], ['nadia', 'Front desk'], ['salmah', 'Housekeeping'], ['ravi', 'ATV & maintenance'], ['hamdan', 'Buggy & security']].map(([n, r]) => html`<button type="button" class="who-chip" onClick=${() => quick(`${n}@duriomira.my`)}><b>${n[0].toUpperCase() + n.slice(1)}</b><span>${r}</span></button>`)}</div>
   </form></div>`;
 }
 

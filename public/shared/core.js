@@ -732,7 +732,7 @@ export function createApp(deps) {
   }));
 
   // ---------- staff portal ----------
-  const SCREENS = { 'Supervisor': ['today', 'rooms', 'frontdesk', 'buggy', 'atv', 'inventory'], 'Front Desk': ['today', 'frontdesk', 'buggy', 'inventory'], 'Housekeeping': ['today', 'rooms', 'inventory'], 'Maintenance / ATV': ['today', 'atv', 'rooms', 'inventory'], 'Security / Buggy': ['today', 'buggy', 'inventory'] };
+  const SCREENS = { 'Supervisor': ['today', 'rooms', 'frontdesk', 'buggy', 'atv', 'inventory'], 'Front Desk': ['today', 'frontdesk', 'buggy'], 'Housekeeping': ['today', 'rooms'], 'Maintenance / ATV': ['today', 'atv', 'rooms'], 'Security / Buggy': ['today', 'buggy'] };
   async function staffCtx(user, screen) {
     const staff = user.staff_id ? await store.get('staff', user.staff_id) : null;
     if (user.role === 'staff' && (!staff || staff.status === 'inactive')) fail(403, 'This login is not linked to an active staff member');

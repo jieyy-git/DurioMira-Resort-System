@@ -98,7 +98,8 @@ test('staff only see the screens of their role', async () => {
   const { call } = await setup();
   const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
   const sec = (await call('POST', '/auth/login', { email: 'hamdan@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  assert.deepEqual((await call('GET', '/staff/me', null, hk)).data.screens, ['today', 'rooms', 'inventory']);
+  assert.deepEqual((await call('GET', '/staff/me', null, hk)).data.screens, ['today', 'rooms']);
+  assert.equal((await call('GET', '/staff/inventory', null, hk)).status, 403);
   assert.equal((await call('GET', '/staff/rooms', null, hk)).status, 200);
   assert.equal((await call('GET', '/staff/frontdesk', null, hk)).status, 403);
   assert.equal((await call('GET', '/staff/rooms', null, sec)).status, 403);
@@ -164,15 +165,16 @@ test('money is owner-only, and owner login is separate', async () => {
   assert.equal(s.status, 200); assert.equal(s.data.months.length, 6); assert.ok(s.data.year.income > 0);
 });
 
-test('staff can check stock and record usage; supervisors assign timed tasks', async () => {
+test('only the supervisor can open stock; supervisors assign timed tasks', async () => {
   const { call, store } = await setup();
   const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  const sup = (await call('POST', '/auth/login', { email: 'rosli@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  const inv = (await call('GET', '/staff/inventory', null, hk)).data;
+  const sup = (await call('POST', '/auth/login', { email: 'farid@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const inv = (await call('GET', '/staff/inventory', null, sup)).data;
   const towels = inv.items.find(i => i.name === 'Bath towels');
-  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 3, reason: 'Room GC1' }, hk)).data.stock, towels.stock - 3);
-  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 9999, reason: 'x' }, hk)).status, 409);
-  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'adjust', qty: 1, reason: 'x' }, hk)).status, 400);
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 3, reason: 'Room GC1' }, hk)).status, 403);
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 3, reason: 'Room GC1' }, sup)).data.stock, towels.stock - 3);
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 9999, reason: 'x' }, sup)).status, 409);
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'adjust', qty: 1, reason: 'x' }, sup)).status, 400);
   const salmah = (await store.all('staff')).find(s => s.name === 'Salmah Ismail');
   assert.equal((await call('POST', '/staff/tasks', { title: 'Fold towels', staff_id: salmah.id, due: '2030-01-01', due_time: '15:30' }, hk)).status, 403);
   assert.equal((await call('POST', '/staff/tasks', { title: 'Fold towels', staff_id: salmah.id, due: '2030-01-01', due_time: '25:00' }, sup)).status, 400);
