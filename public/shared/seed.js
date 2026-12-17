@@ -6,6 +6,7 @@ export const DEMO_ACCOUNTS = [
   { name: 'Resort Admin', email: 'admin@duriomira.my', password: 'Admin1234', role: 'admin', phone: '60193214239' },
   { name: 'Aina Rahman', email: 'guest@duriomira.my', password: 'Guest1234', role: 'guest', phone: '0123456789' },
 ];
+// Staff logins (password Staff1234): rosli@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my
 
 export async function seedDatabase(store, { hash, today }) {
   const T = today;
@@ -25,6 +26,9 @@ export async function seedDatabase(store, { hash, today }) {
     { name: 'Family Cabin', type: 'cabin', description: 'Spacious family cabin with comfortable beds, private bathroom, living space and a balcony over the gardens.', price: 450, max_guests: 5, family_cap: 3, image: 'cabin-exterior', amenities: 'Balcony, Private bathroom, Living space, Smart TV' },
     { name: 'Honeymoon Cabin', type: 'cabin', description: 'A romantic cabin for couples with a charming interior, private porch and quiet corner of the orchard.', price: 350, max_guests: 2, family_cap: 3, image: 'porch', amenities: 'King bed, Private porch, Rain shower, Smart lock' },
   ]) units.push(await store.insert('units', { ...u, status: 'active' }));
+
+  const PREFIX = { 'Glamping Couple': 'GC', 'Glamping Family': 'GF', 'Standard Cabin': 'SC', 'Family Cabin': 'FC', 'Honeymoon Cabin': 'HC' };
+  for (const u of units) for (let i = 1; i <= u.family_cap; i++) await store.insert('rooms', { unit_id: u.id, code: `${PREFIX[u.name]}${i}`, hk_status: 'inspected', note: null, updated_by: 'system', updated_at: new Date().toISOString() });
 
   const acts = [];
   for (const a of [
@@ -95,15 +99,17 @@ export async function seedDatabase(store, { hash, today }) {
     { name: 'Rosli Ahmad', role: 'Supervisor', phone: '012-111 2233', email: 'rosli@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Nadia Yusof', role: 'Front Desk', phone: '012-222 3344', email: 'nadia@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Kevin Lee', role: 'Front Desk', phone: '012-333 4455', email: 'kevin@duriomira.my', shift: 'Evening 14:00-23:00', status: 'active' },
-    { name: 'Salmah Ismail', role: 'Housekeeping', phone: '013-444 5566', email: null, shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Salmah Ismail', role: 'Housekeeping', phone: '013-444 5566', email: 'salmah@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Mary Joseph', role: 'Housekeeping', phone: '013-555 6677', email: null, shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Aziz Hamid', role: 'Housekeeping', phone: '013-666 7788', email: null, shift: 'Day 08:00-17:00', status: 'on_leave' },
-    { name: 'Ravi Shankar', role: 'Maintenance / ATV', phone: '014-777 8899', email: null, shift: 'Day 08:00-17:00', status: 'active' },
+    { name: 'Ravi Shankar', role: 'Maintenance / ATV', phone: '014-777 8899', email: 'ravi@duriomira.my', shift: 'Day 08:00-17:00', status: 'active' },
     { name: 'Faizal Omar', role: 'Maintenance / ATV', phone: '014-888 9900', email: null, shift: 'Day 08:00-17:00', status: 'active' },
-    { name: 'Hamdan Said', role: 'Security / Buggy', phone: '016-999 0011', email: null, shift: 'Night 19:00-07:00', status: 'active' },
+    { name: 'Hamdan Said', role: 'Security / Buggy', phone: '016-999 0011', email: 'hamdan@duriomira.my', shift: 'Night 19:00-07:00', status: 'active' },
     { name: 'Ah Seng Tan', role: 'Security / Buggy', phone: '016-000 1122', email: null, shift: 'Day 07:00-19:00', status: 'active' },
   ]);
   const st = i => staff[i].id;
+  const staffPw = await hash('Staff1234');
+  for (const i of [0, 1, 3, 6, 8]) users.push(await store.insert('users', { name: staff[i].name, email: staff[i].email, role: 'staff', staff_id: staff[i].id, phone: staff[i].phone, password_hash: staffPw, created_at: new Date().toISOString() }));
   await ins('tasks', [
     { staff_id: st(3), title: 'Prepare Family Cabin for arrival', area: 'Housekeeping', due: d(0), priority: 'high', status: 'in_progress' },
     { staff_id: st(4), title: 'Deep clean shared glamping bathrooms', area: 'Housekeeping', due: d(0), priority: 'normal', status: 'todo' },
@@ -162,6 +168,10 @@ export async function seedDatabase(store, { hash, today }) {
     const ab = await call('POST', '/admin/activity-bookings', { activity_id: off_[k % off_.length].id, date: d(off + 1), slot: off_[k % off_.length].slots.split(',')[0], participants: 2 + (k % 4), guest_name: name, email });
     await call('PUT', `/admin/activity-bookings/${ab.id}`, { status: 'completed' });
   }
+  const ains = await call('POST', '/admin/bookings', { unit_id: units[0].id, check_in: d(-1), check_out: d(2), guests: 2, guest_name: guest.name, email: guest.email, user_id: guest.id });
+  await call('PUT', `/admin/bookings/${ains.id}`, { status: 'checked_in' });
+  await call('POST', '/admin/bookings', { unit_id: units[2].id, check_in: d(0), check_out: d(2), guests: 3, guest_name: 'Daniel Wong', email: 'daniel@example.com', phone: '0167781234', requests: 'Arriving around 3pm' });
+  await call('POST', '/admin/bookings', { unit_id: units[3].id, check_in: d(0), check_out: d(1), guests: 5, guest_name: 'Farah Idris', email: 'farah@example.com', phone: '0198812345' });
   const gb = await call('POST', '/admin/bookings', { unit_id: units[4].id, check_in: d(7), check_out: d(9), guests: 2, guest_name: guest.name, email: guest.email, user_id: guest.id });
   void gb;
 
@@ -194,6 +204,21 @@ export async function seedDatabase(store, { hash, today }) {
   for (const x of await store.all('durian_sales')) await store.update('durian_sales', x.id, { created_at: stamp(x.date, '05') });
   let k = 0;
   for (const t of await store.all('inventory_tx')) await store.update('inventory_tx', t.id, { created_at: stamp(when[t.ref] || addDays(T, -(k++ % 20) - 1), '02') });
+  // Housekeeping: occupied rooms stay as they are, a few rooms waiting to be cleaned, the rest ready
+  for (const t of (await store.all('tasks')).filter(t => /^Room /.test(t.area || ''))) await store.remove('tasks', t.id);
+  const inRoom = new Set((await store.all('bookings')).filter(b => b.status === 'checked_in' && b.room_id).map(b => String(b.room_id)));
+  for (const r of (await store.all('rooms')).filter(r => inRoom.has(String(r.id)))) await store.update('rooms', r.id, { hk_status: 'clean' });
+  const free = (await store.all('rooms')).filter(r => !inRoom.has(String(r.id)));
+  for (const [i, r] of free.entries()) {
+    const hk_status = i === 0 || i === 3 ? 'dirty' : i === 5 ? 'cleaning' : i % 4 === 1 ? 'clean' : 'inspected';
+    await store.update('rooms', r.id, { hk_status, updated_by: hk_status === 'dirty' ? 'Front desk check-out' : 'Salmah Ismail', updated_at: new Date().toISOString() });
+    if (['dirty', 'cleaning'].includes(hk_status)) await store.insert('tasks', { staff_id: i === 3 ? st(4) : st(3), title: `Clean room ${r.code} after check-out`, area: `Room ${r.code}`, due: T, priority: 'high', status: hk_status === 'cleaning' ? 'in_progress' : 'todo' });
+  }
+  const inhouse = (await store.all('bookings')).filter(b => b.status === 'checked_in');
+  const rm = id => free.concat([]).find(r => String(r.id) === String(id)) || null;
+  if (inhouse[0]) await store.insert('buggy_requests', { user_id: null, booking_id: inhouse[0].id, guest_name: inhouse[0].guest_name, pickup: 'Swimming pool', dropoff: 'Cafe', pax: 3, notes: null, status: 'requested', staff_id: null, created_at: new Date().toISOString(), done_at: null });
+  if (inhouse[1]) await store.insert('buggy_requests', { user_id: null, booking_id: inhouse[1].id, guest_name: inhouse[1].guest_name, pickup: 'Main gate / car park', dropoff: 'Lobby', pax: 4, notes: 'Two large bags', status: 'done', staff_id: st(8), created_at: new Date(Date.now() - 3 * 3600e3).toISOString(), done_at: new Date(Date.now() - 2.8 * 3600e3).toISOString() });
+  void rm;
   for (const n of await store.all('notifications')) await store.remove('notifications', n.id);
   const now = new Date().toISOString();
   await ins('notifications', [

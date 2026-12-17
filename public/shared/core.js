@@ -3,10 +3,11 @@
 // browser demo (artifact database store), so every rule lives in one place.
 
 export const TABLES = {
-  users: { name: 'text!', email: 'text!', password_hash: 'text!', role: 'text!', phone: 'text', created_at: 'text' },
+  users: { name: 'text!', email: 'text!', password_hash: 'text!', role: 'text!', phone: 'text', staff_id: 'int>staff', created_at: 'text' },
   settings: { family_cap_default: 'int', durian_season_start: 'text', durian_season_end: 'text', durian_daily_quota: 'int', free_durians_per_stay: 'int', atv_service_hours: 'int' },
   units: { name: 'text!', type: 'text!', description: 'text', price: 'real!', max_guests: 'int!', family_cap: 'int!', image: 'text', amenities: 'text', status: 'text!' },
-  bookings: { ref: 'text!', user_id: 'int>users', unit_id: 'int!>units', guest_name: 'text!', email: 'text!', phone: 'text', check_in: 'text!', check_out: 'text!', guests: 'int!', nights: 'int!', total: 'real!', status: 'text!', requests: 'text', created_at: 'text' },
+  rooms: { unit_id: 'int!>units', code: 'text!', hk_status: 'text!', note: 'text', updated_by: 'text', updated_at: 'text' },
+  bookings: { ref: 'text!', user_id: 'int>users', unit_id: 'int!>units', room_id: 'int>rooms', guest_name: 'text!', email: 'text!', phone: 'text', check_in: 'text!', check_out: 'text!', guests: 'int!', nights: 'int!', total: 'real!', status: 'text!', requests: 'text', created_at: 'text' },
   activities: { name: 'text!', category: 'text!', description: 'text', duration_min: 'int!', price: 'real!', capacity_per_slot: 'int!', slots: 'text!', sound: 'text', image: 'text', active: 'int' },
   activity_bookings: { ref: 'text!', user_id: 'int>users', activity_id: 'int!>activities', guest_name: 'text!', email: 'text!', date: 'text!', slot: 'text!', participants: 'int!', total: 'real!', status: 'text!', requests: 'text', created_at: 'text' },
   atvs: { code: 'text!', model: 'text', status: 'text!', hours: 'real', service_hours: 'real', notes: 'text' },
@@ -22,11 +23,14 @@ export const TABLES = {
   tasks: { staff_id: 'int>staff', title: 'text!', area: 'text', due: 'text', priority: 'text', status: 'text!' },
   attendance: { staff_id: 'int!>staff', date: 'text!', time_in: 'text', time_out: 'text', status: 'text!' },
   expenses: { date: 'text!', category: 'text!', description: 'text', amount: 'real!' },
+  buggy_requests: { user_id: 'int>users', booking_id: 'int>bookings', guest_name: 'text!', pickup: 'text!', dropoff: 'text!', pax: 'int!', notes: 'text', status: 'text!', staff_id: 'int>staff', created_at: 'text', done_at: 'text' },
   notifications: { type: 'text!', level: 'text!', title: 'text!', message: 'text', read: 'int', key: 'text', created_at: 'text' },
 };
 
 export const ENUMS = {
-  'users.role': ['guest', 'admin'],
+  'users.role': ['guest', 'staff', 'admin'],
+  'rooms.hk_status': ['clean', 'dirty', 'cleaning', 'inspected', 'out_of_order'],
+  'buggy_requests.status': ['requested', 'assigned', 'done', 'cancelled'],
   'units.type': ['glamping', 'cabin'],
   'units.status': ['active', 'maintenance'],
   'bookings.status': ['pending', 'confirmed', 'checked_in', 'checked_out', 'cancelled'],
@@ -243,11 +247,42 @@ export function createApp(deps) {
     if (b.status === 'cancelled' && status !== 'cancelled') {
       await checkStay(b, { excludeId: b.id, admin: true });
     }
+    let patch = { status };
     if (status === 'checked_in' && b.status !== 'checked_in') {
       await applyUsage('stay', b.unit_id, { night: b.nights, booking: 1, participant: b.guests }, b.ref, 'out', by);
+      if (!b.room_id) { const room = await pickRoom(b.unit_id, b.id); if (room) patch.room_id = room.id; else await notify('housekeeping', 'warning', 'No ready room', `${b.ref}: no clean room free in this unit. Assign one manually.`); }
     }
+    if (status === 'checked_out' && b.status === 'checked_in' && b.room_id) await roomDirty(b.room_id, b.ref, by);
     if (status === 'cancelled' && b.status !== 'cancelled') await cancelDurianByRef(b.ref);
-    return store.update('bookings', b.id, { status });
+    return store.update('bookings', b.id, patch);
+  }
+
+  // ----- rooms & housekeeping -----
+  async function pickRoom(unitId, bookingId) {
+    const [rooms, bk] = await Promise.all([all('rooms'), all('bookings')]);
+    const taken = new Set(bk.filter(x => x.status === 'checked_in' && x.room_id && !eq(x.id, bookingId)).map(x => String(x.room_id)));
+    const free = rooms.filter(r => eq(r.unit_id, unitId) && !taken.has(String(r.id)) && r.hk_status !== 'out_of_order');
+    const rank = { inspected: 0, clean: 1, cleaning: 2, dirty: 3 };
+    free.sort((a, c) => rank[a.hk_status] - rank[c.hk_status]);
+    if (free[0] && !['clean', 'inspected'].includes(free[0].hk_status)) await notify('housekeeping', 'warning', `Room ${free[0].code} assigned before cleaning`, 'Guest checked in to a room that is not marked clean.');
+    return free[0] || null;
+  }
+  async function roomDirty(roomId, ref, by) {
+    const room = await store.get('rooms', roomId); if (!room) return;
+    await store.update('rooms', room.id, { hk_status: 'dirty', updated_by: by || 'system', updated_at: nowISO() });
+    const hk = (await all('staff')).filter(s => s.role === 'Housekeeping' && s.status === 'active');
+    const tasks = await all('tasks');
+    hk.sort((a, c) => tasks.filter(t => eq(t.staff_id, a.id) && t.status !== 'done').length - tasks.filter(t => eq(t.staff_id, c.id) && t.status !== 'done').length);
+    await store.insert('tasks', { staff_id: hk[0]?.id || null, title: `Clean room ${room.code} after check-out`, area: `Room ${room.code}`, due: today(), priority: 'high', status: 'todo' });
+    await notify('housekeeping', 'info', `Room ${room.code} needs cleaning`, `${ref} checked out. Task assigned to ${hk[0]?.name || 'housekeeping'}.`);
+  }
+  async function setRoomStatus(room, hk_status, user, staff) {
+    if (!ENUMS['rooms.hk_status'].includes(hk_status)) fail(400, 'Unknown room status');
+    if (hk_status === 'inspected' && !(user.role === 'admin' || staff?.role === 'Supervisor')) fail(403, 'Only a supervisor can mark a room inspected');
+    const r = await store.update('rooms', room.id, { hk_status, updated_by: staff?.name || user.name, updated_at: nowISO() });
+    if (['clean', 'inspected'].includes(hk_status)) for (const t of (await all('tasks')).filter(t => t.area === `Room ${room.code}` && t.status !== 'done')) await store.update('tasks', t.id, { status: 'done' });
+    if (hk_status === 'out_of_order') await notify('maintenance', 'warning', `Room ${room.code} out of order`, `Reported by ${staff?.name || user.name}.`);
+    return r;
   }
 
   // ----- activities -----
@@ -376,7 +411,7 @@ export function createApp(deps) {
   }
 
   // ---------- auth ----------
-  const publicUser = u => u && ({ id: u.id, name: u.name, email: u.email, role: u.role, phone: u.phone });
+  const publicUser = u => u && ({ id: u.id, name: u.name, email: u.email, role: u.role, phone: u.phone, staff_id: u.staff_id ?? null });
   route('POST', '/auth/register', null, async ({ body }) => {
     const name = String(body.name || '').trim(), email = String(body.email || '').trim().toLowerCase(), password = String(body.password || '');
     if (name.length < 2) fail(400, 'Please enter your full name');
@@ -391,6 +426,7 @@ export function createApp(deps) {
     const u = (await all('users')).find(x => x.email.toLowerCase() === email);
     if (!u || !(await deps.verifyPassword(String(body.password || ''), u.password_hash))) fail(401, 'Email or password is incorrect');
     if (body.portal === 'admin' && u.role !== 'admin') fail(403, 'This account does not have administrator access');
+    if (body.portal === 'staff' && !['staff', 'admin'].includes(u.role)) fail(403, 'This account does not have staff access');
     return { token: await deps.signToken(u), user: publicUser(u) };
   });
   route('GET', '/auth/me', 'user', async ({ user }) => publicUser(user));
@@ -472,6 +508,8 @@ export function createApp(deps) {
         low_stock: items.filter(i => Number(i.stock) <= Number(i.min_stock)).length,
         atvs_out: atvs.filter(a => a.status === 'in_use').length, atvs_total: atvs.length,
         unread: notes.filter(n => !Number(n.read)).length,
+        rooms_dirty: (await all('rooms')).filter(r => ['dirty', 'cleaning'].includes(r.hk_status)).length,
+        buggy_waiting: (await all('buggy_requests')).filter(r => r.status === 'requested').length,
       },
       durian: await durianQuota(t),
       months, occupancy: occ.days,
@@ -487,6 +525,7 @@ export function createApp(deps) {
     activities: async id => { if ((await all('activity_bookings')).some(b => eq(b.activity_id, id) && ACTIVE_ACT.includes(b.status))) fail(409, 'This activity has upcoming bookings. Set it inactive instead'); },
     inventory_items: async id => { if ((await all('usage_rules')).some(r => eq(r.item_id, id))) fail(409, 'This item is used by an auto-deduction rule. Remove the rule first'); },
     suppliers: async id => { if ((await all('inventory_items')).some(i => eq(i.supplier_id, id))) fail(409, 'Items are still linked to this supplier'); },
+    rooms: async id => { if ((await all('bookings')).some(b => eq(b.room_id, id) && b.status === 'checked_in')) fail(409, 'A guest is staying in this room'); },
     staff: async id => { if ((await all('tasks')).some(t => eq(t.staff_id, id) && t.status !== 'done')) fail(409, 'This staff member still has open tasks. Reassign them first'); },
     durian_varieties: async id => { if ((await all('durian_sales')).some(s => eq(s.variety_id, id))) fail(409, 'This variety has sales records. Set stock to 0 instead'); },
     atvs: async id => { if ((await all('atv_trips')).some(t => eq(t.atv_id, id) && !t.end_at)) fail(409, 'This ATV is out on a ride'); },
@@ -507,7 +546,7 @@ export function createApp(deps) {
   crud('units', 'units'); crud('activities', 'activities'); crud('suppliers', 'suppliers');
   crud('inventory_items', 'inventory'); crud('usage_rules', 'usage-rules'); crud('durian_varieties', 'durian/varieties');
   crud('staff', 'staff'); crud('tasks', 'tasks'); crud('expenses', 'expenses'); crud('atvs', 'atvs');
-  crud('attendance', 'attendance'); crud('durian_quotas', 'durian/quotas');
+  crud('attendance', 'attendance'); crud('durian_quotas', 'durian/quotas'); crud('rooms', 'rooms');
 
   // ---------- admin: stays ----------
   route('GET', '/admin/bookings', 'admin', async () => {
@@ -648,6 +687,149 @@ export function createApp(deps) {
   }));
   route('GET', '/admin/users', 'admin', async () => (await all('users')).map(publicUser));
 
+  // ---------- buggy (guests) ----------
+  const PLACES = ['My unit', 'Main gate / car park', 'Lobby', 'Swimming pool', 'Cafe', 'Clubhouse', 'ATV base', 'Durian orchard', 'River', 'Fishing lake'];
+  route('GET', '/buggy/places', null, async () => PLACES);
+  route('POST', '/buggy', 'user', ({ body, user }) => serial(async () => {
+    const t = today();
+    const stay = (await all('bookings')).find(b => eq(b.user_id, user.id) && b.status === 'checked_in' && b.check_in <= t && b.check_out >= t);
+    if (!stay) fail(403, 'The buggy service is for checked-in guests. Please check in at the front desk first');
+    const pickup = String(body.pickup || '').trim(), dropoff = String(body.dropoff || '').trim(), pax = Number(body.pax);
+    if (!pickup || !dropoff) fail(400, 'Choose pickup and drop-off points');
+    if (pickup === dropoff) fail(400, 'Pickup and drop-off must be different');
+    if (!Number.isInteger(pax) || pax < 1 || pax > 6) fail(400, 'A buggy takes 1 to 6 passengers');
+    if ((await all('buggy_requests')).some(r => eq(r.user_id, user.id) && ['requested', 'assigned'].includes(r.status))) fail(409, 'You already have a buggy on the way');
+    const room = stay.room_id ? await store.get('rooms', stay.room_id) : null;
+    const row = await store.insert('buggy_requests', { user_id: user.id, booking_id: stay.id, guest_name: user.name, pickup: pickup === 'My unit' && room ? `Room ${room.code}` : pickup, dropoff, pax, notes: body.notes ? String(body.notes).slice(0, 300) : null, status: 'requested', staff_id: null, created_at: nowISO(), done_at: null });
+    await notify('buggy', 'info', 'Buggy requested', `${user.name}: ${row.pickup} → ${dropoff}, ${pax} pax`);
+    return row;
+  }));
+  route('GET', '/my/buggy', 'user', async ({ user }) => {
+    const staff = await all('staff');
+    return (await all('buggy_requests')).filter(r => eq(r.user_id, user.id)).map(r => ({ ...r, driver: staff.find(s => eq(s.id, r.staff_id))?.name || null })).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
+  });
+  route('POST', '/my/buggy/:id/cancel', 'user', ({ params, user }) => serial(async () => {
+    const r = await get('buggy_requests', params.id); if (!eq(r.user_id, user.id)) fail(403, 'Not your request');
+    if (!['requested', 'assigned'].includes(r.status)) fail(409, 'This trip is already finished');
+    return store.update('buggy_requests', r.id, { status: 'cancelled' });
+  }));
+
+  // ---------- staff portal ----------
+  const SCREENS = { 'Supervisor': ['today', 'rooms', 'frontdesk', 'buggy', 'atv'], 'Front Desk': ['today', 'frontdesk', 'buggy'], 'Housekeeping': ['today', 'rooms'], 'Maintenance / ATV': ['today', 'atv', 'rooms'], 'Security / Buggy': ['today', 'buggy'] };
+  async function staffCtx(user, screen) {
+    const staff = user.staff_id ? await store.get('staff', user.staff_id) : null;
+    if (user.role === 'staff' && (!staff || staff.status === 'inactive')) fail(403, 'This login is not linked to an active staff member');
+    const screens = user.role === 'admin' ? SCREENS.Supervisor : (SCREENS[staff.role] || ['today']);
+    if (screen && !screens.includes(screen)) fail(403, 'Your role does not have access to this screen');
+    return { staff, screens, sup: user.role === 'admin' || staff?.role === 'Supervisor' };
+  }
+  route('GET', '/staff/me', 'staff', async ({ user }) => {
+    const { staff, screens, sup } = await staffCtx(user);
+    const t = today();
+    const att = staff ? (await all('attendance')).find(a => eq(a.staff_id, staff.id) && a.date === t) || null : null;
+    const people = await all('staff');
+    const tasks = (await all('tasks')).filter(x => x.status !== 'done' && (sup || eq(x.staff_id, staff?.id))).map(x => ({ ...x, who: people.find(p => eq(p.id, x.staff_id))?.name || 'Unassigned' })).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+    const [rooms, buggy] = await Promise.all([all('rooms'), all('buggy_requests')]);
+    return { user: publicUser(user), staff, screens, supervisor: sup, attendance: att, tasks,
+      counts: { dirty: rooms.filter(r => r.hk_status === 'dirty').length, buggy: buggy.filter(r => r.status === 'requested').length } };
+  });
+  route('POST', '/staff/clock', 'staff', ({ user }) => serial(async () => {
+    const { staff } = await staffCtx(user); if (!staff) fail(400, 'Administrators do not clock in');
+    const t = today(); const time = new Date(nowISO()).toTimeString().slice(0, 5);
+    const rec = (await all('attendance')).find(a => eq(a.staff_id, staff.id) && a.date === t);
+    if (!rec) return store.insert('attendance', { staff_id: staff.id, date: t, time_in: time, time_out: null, status: time > '08:15' ? 'late' : 'present' });
+    if (!rec.time_out) return store.update('attendance', rec.id, { time_out: time });
+    fail(409, 'You have already clocked out today');
+  }));
+  route('PUT', '/staff/tasks/:id', 'staff', ({ user, params, body }) => serial(async () => {
+    const { staff, sup } = await staffCtx(user); const t = await get('tasks', params.id);
+    if (!sup && !eq(t.staff_id, staff?.id)) fail(403, 'This task belongs to someone else');
+    if (!ENUMS['tasks.status'].includes(body.status)) fail(400, 'Unknown status');
+    return store.update('tasks', t.id, { status: body.status });
+  }));
+  const roomView = async () => {
+    const [rooms, units, bk] = await Promise.all([all('rooms'), all('units'), all('bookings')]);
+    return rooms.map(r => { const g = bk.find(b => b.status === 'checked_in' && eq(b.room_id, r.id)); return { ...r, unit: units.find(u => eq(u.id, r.unit_id))?.name, guest: g ? { name: g.guest_name, ref: g.ref, check_out: g.check_out, guests: g.guests } : null }; });
+  };
+  route('GET', '/staff/rooms', 'staff', async ({ user }) => { await staffCtx(user, 'rooms'); return roomView(); });
+  route('POST', '/staff/rooms/:id/status', 'staff', ({ user, params, body }) => serial(async () => {
+    const { staff } = await staffCtx(user, 'rooms'); const room = await get('rooms', params.id);
+    return setRoomStatus(room, body.hk_status, user, staff);
+  }));
+  route('GET', '/staff/frontdesk', 'staff', async ({ user }) => {
+    await staffCtx(user, 'frontdesk'); const t = today();
+    const [bk, units, rooms] = await Promise.all([all('bookings'), all('units'), all('rooms')]);
+    const v = b => ({ ...b, unit: units.find(u => eq(u.id, b.unit_id))?.name, room: rooms.find(r => eq(r.id, b.room_id))?.code || null });
+    return {
+      arrivals: bk.filter(b => ['confirmed', 'pending'].includes(b.status) && b.check_in <= t && b.check_out > t).map(v),
+      departures: bk.filter(b => b.status === 'checked_in' && b.check_out <= t).map(v),
+      inhouse: bk.filter(b => b.status === 'checked_in' && b.check_out > t).map(v),
+      tomorrow: bk.filter(b => ['confirmed', 'pending'].includes(b.status) && b.check_in === addDays(t, 1)).map(v),
+    };
+  });
+  route('POST', '/staff/bookings/:id/checkin', 'staff', ({ user, params }) => serial(async () => {
+    const { staff } = await staffCtx(user, 'frontdesk'); const b = await get('bookings', params.id);
+    if (!['confirmed', 'pending'].includes(b.status)) fail(409, 'This booking cannot be checked in');
+    if (b.check_in > today()) fail(409, `Arrival is on ${b.check_in}`);
+    const r = await setStayStatus(b, 'checked_in', staff?.name || user.name);
+    return { ...r, room: r.room_id ? (await store.get('rooms', r.room_id))?.code : null };
+  }));
+  route('POST', '/staff/bookings/:id/checkout', 'staff', ({ user, params }) => serial(async () => {
+    const { staff } = await staffCtx(user, 'frontdesk'); const b = await get('bookings', params.id);
+    if (b.status !== 'checked_in') fail(409, 'Guest is not checked in');
+    return setStayStatus(b, 'checked_out', staff?.name || user.name);
+  }));
+  route('GET', '/staff/buggy', 'staff', async ({ user }) => {
+    await staffCtx(user, 'buggy'); const t = today(); const staff = await all('staff');
+    return (await all('buggy_requests')).filter(r => ['requested', 'assigned'].includes(r.status) || (r.created_at || '').slice(0, 10) === t).map(r => ({ ...r, driver: staff.find(s => eq(s.id, r.staff_id))?.name || null })).sort((a, b) => a.created_at.localeCompare(b.created_at));
+  });
+  route('POST', '/staff/buggy/:id/:action', 'staff', ({ user, params }) => serial(async () => {
+    const { staff } = await staffCtx(user, 'buggy'); const r = await get('buggy_requests', params.id);
+    if (params.action === 'accept') { if (r.status !== 'requested') fail(409, 'Someone has already taken this trip'); return store.update('buggy_requests', r.id, { status: 'assigned', staff_id: staff?.id || null }); }
+    if (params.action === 'done') { if (r.status !== 'assigned') fail(409, 'Accept the trip first'); return store.update('buggy_requests', r.id, { status: 'done', done_at: nowISO() }); }
+    if (params.action === 'cancel') { if (!['requested', 'assigned'].includes(r.status)) fail(409, 'Trip already finished'); return store.update('buggy_requests', r.id, { status: 'cancelled' }); }
+    fail(404, 'Unknown action');
+  }));
+  route('GET', '/staff/atv', 'staff', async ({ user }) => {
+    await staffCtx(user, 'atv'); await autoCloseTrips();
+    const [atvs, trips, ab, acts] = await Promise.all([all('atvs'), all('atv_trips'), all('activity_bookings'), all('activities')]);
+    const atvAct = acts.filter(a => a.category === 'ATV').map(a => String(a.id));
+    return { atvs: atvs.map(a => ({ ...a, trip: trips.find(t => eq(t.atv_id, a.id) && !t.end_at) || null })), rides: ab.filter(b => atvAct.includes(String(b.activity_id)) && b.date === today() && b.status !== 'cancelled').sort((a, b) => a.slot.localeCompare(b.slot)) };
+  });
+  route('POST', '/staff/atv/:id/:action', 'staff', ({ user, params, body }) => serial(async () => {
+    const { staff } = await staffCtx(user, 'atv');
+    if (params.action === 'start') return startTrip(params.id, { rider: String(body.rider || '').trim() || 'Walk-in rider', mode: 'manual', minutes: body.minutes ? Number(body.minutes) : null });
+    if (params.action === 'end') { const trip = (await all('atv_trips')).find(t => eq(t.atv_id, params.id) && !t.end_at); if (!trip) fail(409, 'This ATV has no open ride'); await endTrip(trip); return store.get('atvs', params.id); }
+    if (params.action === 'service') { const a = await get('atvs', params.id); if (a.status === 'in_use') fail(409, 'End the ride first'); return store.update('atvs', a.id, { status: 'available', service_hours: a.hours, notes: `Serviced ${today()} by ${staff?.name || user.name}` }); }
+    if (params.action === 'dispatch') {
+      const b = await get('activity_bookings', params.id); if (b.status !== 'confirmed') fail(409, 'Only confirmed rides can be dispatched');
+      const a = await get('activities', b.activity_id);
+      const free = (await all('atvs')).filter(x => x.status === 'available').sort((x, y) => Number(x.hours) - Number(y.hours));
+      if (free.length < Number(b.participants)) fail(409, `Need ${b.participants} ATVs, only ${free.length} available`);
+      for (let i = 0; i < Number(b.participants); i++) await startTrip(free[i].id, { rider: `${b.guest_name} #${i + 1}`, activity_booking_id: b.id, mode: 'auto', minutes: Number(a.duration_min) });
+      return store.update('activity_bookings', b.id, { status: 'in_progress' });
+    }
+    fail(404, 'Unknown action');
+  }));
+
+  // ---------- admin: rooms, buggy, staff logins ----------
+  route('GET', '/admin/rooms-view', 'admin', roomView);
+  route('POST', '/admin/rooms/:id/status', 'admin', ({ user, params, body }) => serial(async () => setRoomStatus(await get('rooms', params.id), body.hk_status, user, null)));
+  route('GET', '/admin/buggy', 'admin', async () => { const staff = await all('staff'); return (await all('buggy_requests')).map(r => ({ ...r, driver: staff.find(s => eq(s.id, r.staff_id))?.name || null })); });
+  route('POST', '/admin/staff/:id/account', 'admin', ({ params, body }) => serial(async () => {
+    const s = await get('staff', params.id);
+    const email = String(body.email || '').trim().toLowerCase(), password = String(body.password || '');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'Enter a valid email');
+    if (password.length < 8 || !/\d/.test(password) || !/[a-z]/i.test(password)) fail(400, 'Password needs at least 8 characters with letters and a number');
+    const users = await all('users');
+    const mine = users.find(u => eq(u.staff_id, s.id));
+    if (users.some(u => u.email.toLowerCase() === email && !eq(u.id, mine?.id))) fail(409, 'That email is used by another account');
+    const hash = await deps.hashPassword(password);
+    if (mine) await store.update('users', mine.id, { email, password_hash: hash, name: s.name });
+    else await store.insert('users', { name: s.name, email, phone: s.phone, role: 'staff', staff_id: s.id, password_hash: hash, created_at: nowISO() });
+    return { ok: true, email };
+  }));
+
   // ---------- dispatcher ----------
   async function handle(method, path, { body = {}, query = {}, token } = {}) {
     try {
@@ -659,6 +841,7 @@ export function createApp(deps) {
       if (token) { const p = await deps.verifyToken(token); if (p) user = await store.get('users', p.id); }
       if (hit.role && !user) fail(401, 'Please sign in first');
       if (hit.role === 'admin' && user.role !== 'admin') fail(403, 'Administrator access only');
+      if (hit.role === 'staff' && !['staff', 'admin'].includes(user.role)) fail(403, 'Staff access only');
       const data = await hit.fn({ body: body || {}, query: query || {}, params, user });
       return { status: method === 'POST' && !/\/(login|read|move|cancel|start|end|clock|dispatch|service|quota)/.test(path) ? 201 : 200, data };
     } catch (e) {

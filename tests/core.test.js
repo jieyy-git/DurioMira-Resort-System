@@ -93,3 +93,46 @@ test('validation rejects bad input', async () => {
   assert.equal((await call('POST', '/admin/units', { name: 'X', type: 'cabin', price: 1, max_guests: 2, family_cap: 6, status: 'active' }, admin)).status, 400);
   assert.equal((await call('POST', '/auth/register', { name: 'A', email: 'bad', password: 'x' })).status, 400);
 });
+
+test('staff only see the screens of their role', async () => {
+  const { call } = await setup();
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const sec = (await call('POST', '/auth/login', { email: 'hamdan@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  assert.deepEqual((await call('GET', '/staff/me', null, hk)).data.screens, ['today', 'rooms']);
+  assert.equal((await call('GET', '/staff/rooms', null, hk)).status, 200);
+  assert.equal((await call('GET', '/staff/frontdesk', null, hk)).status, 403);
+  assert.equal((await call('GET', '/staff/rooms', null, sec)).status, 403);
+  assert.equal((await call('GET', '/admin/overview', null, hk)).status, 403);
+  assert.equal((await call('POST', '/auth/login', { email: 'guest@duriomira.my', password: 'Guest1234', portal: 'staff' })).status, 403);
+});
+
+test('check-in assigns a room; check-out makes it dirty and creates a cleaning task', async () => {
+  const { call, store } = await setup();
+  const fd = (await call('POST', '/auth/login', { email: 'nadia@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const arr = (await call('GET', '/staff/frontdesk', null, fd)).data.arrivals[0];
+  assert.ok(arr, 'an arrival today');
+  const ci = await call('POST', `/staff/bookings/${arr.id}/checkin`, {}, fd);
+  assert.equal(ci.data.status, 'checked_in'); assert.ok(ci.data.room);
+  const co = await call('POST', `/staff/bookings/${arr.id}/checkout`, {}, fd);
+  assert.equal(co.data.status, 'checked_out');
+  const room = (await store.all('rooms')).find(r => r.code === ci.data.room);
+  assert.equal(room.hk_status, 'dirty');
+  assert.ok((await store.all('tasks')).some(t => t.area === `Room ${room.code}` && t.status === 'todo'));
+  assert.equal((await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'clean' }, hk)).status, 201);
+  assert.ok(!(await store.all('tasks')).some(t => t.area === `Room ${room.code}` && t.status !== 'done'));
+  assert.equal((await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'inspected' }, hk)).status, 403);
+});
+
+test('only checked-in guests can call a buggy; drivers accept and finish trips', async () => {
+  const { call, guest, store } = await setup();
+  const r = await call('POST', '/buggy', { pickup: 'My unit', dropoff: 'Cafe', pax: 2 }, guest);
+  assert.equal(r.status, 201, r.data.error);
+  assert.equal((await call('POST', '/buggy', { pickup: 'Cafe', dropoff: 'Lobby', pax: 2 }, guest)).status, 409);
+  const reg = (await call('POST', '/auth/register', { name: 'New Guest', email: 'new@x.my', password: 'abcd1234' })).data.token;
+  assert.equal((await call('POST', '/buggy', { pickup: 'Cafe', dropoff: 'Lobby', pax: 2 }, reg)).status, 403);
+  const drv = (await call('POST', '/auth/login', { email: 'hamdan@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  assert.equal((await call('POST', `/staff/buggy/${r.data.id}/accept`, {}, drv)).data.status, 'assigned');
+  assert.equal((await call('POST', `/staff/buggy/${r.data.id}/done`, {}, drv)).data.status, 'done');
+  void store;
+});

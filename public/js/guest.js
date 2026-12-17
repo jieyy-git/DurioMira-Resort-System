@@ -238,7 +238,7 @@ export function Footer() {
   return html`<footer class="foot-site"><div class="wrap">
     <div><a class="logo" href="#home" style="color:#fff"><${Logo} /> DurioMira Farm Resort</a><p class="mt">An eco-resort and durian orchard in Hulu Langat, Selangor. Operated by Intralink Properties Sdn. Bhd.</p></div>
     <div><b>Explore</b><p><a href="#stay">Stay</a><br/><a href="#activities">Activities</a><br/><a href="#durian">Durian season</a><br/><a href="#gallery">Gallery</a></p></div>
-    <div><b>Staff</b><p><a href="#admin">Admin dashboard</a><br/><a href="#info">Contact and FAQ</a></p><p class="small">ISP640 Group 4 · CDCS2595A</p></div>
+    <div><b>Staff</b><p><a href="#admin">Admin dashboard</a><br/><a href="#staff">Staff app</a><br/><a href="#info">Contact and FAQ</a></p><p class="small">ISP640 Group 4 · CDCS2595A</p></div>
   </div></footer>`;
 }
 
@@ -300,12 +300,31 @@ export function Account({ user, onLogin }) {
   return html`<section class="sec page-top"><div class="wrap">
     <div class="head"><div><span class="eyebrow">Signed in as ${user.email}</span><h2>My bookings</h2></div><a class="btn gold" href="#stay">Book another stay</a></div>
     ${err && html`<div class="err">${err}</div>`}
+    ${d && d.stays.some(b => b.status === 'checked_in') && html`<${BuggyPanel} />`}
     ${!d ? html`<p>Loading…</p>` : html`<div class="panels">
       <div class="panel"><h3>Stays</h3><div class="list">${d.stays.length ? d.stays.map(b => html`<div class="li"><div><b>${b.unit}</b><small>${b.ref} · ${fmtDate(b.check_in)} → ${fmtDate(b.check_out)} · ${b.guests} guests · ${RM(b.total)}</small></div><div style="display:grid;gap:6px;justify-items:end"><${Pill} s=${b.status} />${['confirmed', 'pending'].includes(b.status) && b.check_in > todayStr() && html`<button class="btn link" onClick=${() => cancel('stay', b)}>Cancel</button>`}</div></div>`) : html`<p class="muted">No stays yet.</p>`}</div></div>
       <div class="panel"><h3>Activities</h3><div class="list">${d.activities.length ? d.activities.map(b => html`<div class="li"><div><b>${b.activity}</b><small>${b.ref} · ${fmtDate(b.date)} ${b.slot} · ${b.participants} pax · ${RM(b.total)}</small></div><div style="display:grid;gap:6px;justify-items:end"><${Pill} s=${b.status} />${b.status === 'confirmed' && html`<button class="btn link" onClick=${() => cancel('act', b)}>Cancel</button>`}</div></div>`) : html`<p class="muted">No activities yet.</p>`}</div></div>
       <div class="panel"><h3>Durian reservations</h3><div class="list">${d.durians.length ? d.durians.map(s => html`<div class="li"><div><b>${s.variety}</b><small>${s.ref} · ${fmtDate(s.date)} · ${s.qty} fruits · ${RM(s.amount)}</small></div><${Pill} s=${s.status} /></div>`) : html`<p class="muted">No durian reservations.</p>`}</div></div>
     </div>`}
   </div></section>`;
+}
+
+function BuggyPanel() {
+  const [places] = useApi('/buggy/places'); const [mine, reload] = useApi('/my/buggy');
+  const [f, setF] = useState({ pickup: 'My unit', dropoff: 'Swimming pool', pax: 2, notes: '' }); const [err, setErr] = useState('');
+  useEffect(() => { const t = setInterval(reload, 15000); return () => clearInterval(t); }, []);
+  const active = (mine || []).find(r => ['requested', 'assigned'].includes(r.status));
+  const send = async () => { setErr(''); try { await api('POST', '/buggy', { ...f, pax: Number(f.pax) }); playEffect('chime'); toast('Buggy requested. A driver will accept it shortly.'); reload(); } catch (e) { setErr(e.message); } };
+  return html`<div class="panel" style="margin-bottom:16px"><h3>Buggy service <span class="small muted">for checked-in guests</span></h3>
+    ${active ? html`<div class="okbox"><b>${active.status === 'requested' ? 'Waiting for a driver' : `${active.driver || 'A driver'} is on the way`}</b><br/>${active.pickup} → ${active.dropoff} · ${active.pax} pax <button class="btn link" onClick=${async () => { await api('POST', `/my/buggy/${active.id}/cancel`).catch(e => toast(e.message, 'error')); reload(); }}>Cancel</button></div>`
+    : html`<div class="grid2">
+      <${Field} label="Pick me up at"><select id="bg-from" value=${f.pickup} onChange=${e => setF({ ...f, pickup: e.target.value })}>${(places || []).map(p => html`<option>${p}</option>`)}</select></${Field}>
+      <${Field} label="Take me to"><select id="bg-to" value=${f.dropoff} onChange=${e => setF({ ...f, dropoff: e.target.value })}>${(places || []).filter(p => p !== 'My unit').map(p => html`<option>${p}</option>`)}</select></${Field}>
+      <${Field} label="Passengers"><input id="bg-pax" type="number" min="1" max="6" value=${f.pax} onInput=${e => setF({ ...f, pax: e.target.value })} /></${Field}>
+      <${Field} label="Note"><input id="bg-note" placeholder="Luggage, stroller…" value=${f.notes} onInput=${e => setF({ ...f, notes: e.target.value })} /></${Field}></div>
+      ${err && html`<div class="err mt">${err}</div>`}<button class="btn gold mt" onClick=${send}>Call a buggy</button>`}
+    ${(mine || []).filter(r => r !== active).slice(0, 3).map(r => html`<div class="li mt"><span>${r.pickup} → ${r.dropoff}</span><${Pill} s=${r.status === 'done' ? 'completed' : r.status} /></div>`)}
+  </div>`;
 }
 
 export function LoginModal({ onClose, onDone, portal }) {

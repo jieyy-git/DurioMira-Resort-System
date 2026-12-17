@@ -19,6 +19,9 @@ export function openDatabase(file) {
       if (f.fk) fks.push(`FOREIGN KEY (${k}) REFERENCES ${f.fk}(id) ON DELETE ${f.required ? 'RESTRICT' : 'SET NULL'}`);
     }
     db.exec(`CREATE TABLE IF NOT EXISTS ${table} (${cols.concat(fks).join(', ')})`);
+    // simple migration: add columns introduced after the database was created
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name));
+    for (const [k, s] of Object.entries(spec)) if (!have.has(k)) { const f = parseField(s); db.exec(`ALTER TABLE ${table} ADD COLUMN ${k} ${SQL_TYPE[f.type]}${f.fk ? ` REFERENCES ${f.fk}(id)` : ''}`); }
   }
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email ON users(email);

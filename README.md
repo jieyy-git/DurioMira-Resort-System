@@ -5,6 +5,7 @@ ISP640 · Group 4 · CDCS2595A
 A full-stack web application for **DurioMira Farm Resort, Hulu Langat**. It has two parts that share one database:
 
 - **Guest website**: a luxury glamping booking site with real resort photos, ambient waterfall and forest sound, stay and activity booking, durian reservations, a gallery, contact form and FAQ.
+- **Staff app** (`/#staff`): a phone-first portal for the 10 resort staff. Each role sees only its own screens.
 - **Admin dashboard**: overview charts, accommodation, activities and ATV tracking, inventory, durian stock and seasonal quota, staff, finance, reports and notifications.
 
 Photos come from the official site, [duriomira.my](https://duriomira.my). Prices, guests, stock levels and staff names are **sample data for demonstration**.
@@ -24,6 +25,7 @@ On the first run the server creates `data/duriomira.db` and loads sample data.
 |---|---|---|---|
 | Admin dashboard | `/#admin` | admin@duriomira.my | Admin1234 |
 | Guest | `/` (Sign in) | guest@duriomira.my | Guest1234 |
+| Staff app | `/#staff` | rosli@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my | Staff1234 |
 
 Other commands:
 
@@ -44,6 +46,7 @@ public/                 Frontend (Preact + htm, no build step)
   js/app.js             Hash routing, auth state, sound control
   js/guest.js           Guest website pages and booking flows
   js/admin.js           Admin dashboard modules
+  js/staff.js           Staff app (mobile) and room QR codes
   js/ui.js              Reusable components: DataTable, FormModal, Modal, charts, toasts
   js/sound.js           Web Audio ambience and activity sound effects
   js/api.js             Transport: REST to the server, or in-browser for the hosted demo
@@ -60,7 +63,7 @@ The business rules live in `public/shared/core.js` and run on the server. The ho
 
 ### Database tables
 
-`users`, `units`, `bookings`, `activities`, `activity_bookings`, `atvs`, `atv_trips`, `inventory_items`, `inventory_tx`, `suppliers`, `usage_rules`, `durian_varieties`, `durian_quotas`, `durian_sales`, `staff`, `tasks`, `attendance`, `expenses`, `notifications`, `settings`. Foreign keys link bookings to units and users, trips to ATVs and bookings, items to suppliers, and so on.
+`users`, `units`, `rooms`, `bookings`, `buggy_requests`, `activities`, `activity_bookings`, `atvs`, `atv_trips`, `inventory_items`, `inventory_tx`, `suppliers`, `usage_rules`, `durian_varieties`, `durian_quotas`, `durian_sales`, `staff`, `tasks`, `attendance`, `expenses`, `notifications`, `settings`. Foreign keys link bookings to units and users, trips to ATVs and bookings, items to suppliers, and so on.
 
 ## Business rules
 
@@ -72,6 +75,26 @@ The business rules live in `public/shared/core.js` and run on the server. The ho
 - **ATV tracking**: *automatic*: dispatching an ATV booking assigns the least-used free ATVs and opens trips that close themselves when the ride time ends. *Manual*: start and end rides per ATV. Engine hours are logged, and an ATV past its service interval moves to maintenance automatically.
 - **Notifications**: low stock, full activity slots, units reaching their cap, arrivals today and tomorrow, ATV maintenance, durian quota used up, new bookings and guest enquiries.
 - **Manual control**: admins can create, edit, move, cancel and delete reservations, adjust stock balances, record durian sales, set daily quotas, and manage units, activities, suppliers, staff, tasks, attendance and expenses.
+
+## Staff app
+
+The proposal's problem was that daily work ran on WhatsApp, printed logs and a separate housekeeping app, and the supervisor re-typed room status after every check. The staff app replaces that:
+
+| Role | Screens | What they do |
+|---|---|---|
+| Supervisor | Today, Rooms, Front desk, Buggy, ATVs | Everything below, plus marking rooms *inspected* and seeing all open tasks |
+| Front Desk | Today, Front desk, Buggy | Check guests in (a ready room is assigned automatically) and out |
+| Housekeeping | Today, Rooms | Scan the QR on a door (or type the code), then Start cleaning, Mark clean, or Report out of order |
+| Maintenance / ATV | Today, ATVs, Rooms | Dispatch ATV bookings, start and end rides, mark ATVs serviced |
+| Security / Buggy | Today, Buggy | Accept guest buggy requests and finish trips. This replaces WhatsApp dispatch |
+
+Every role also has **Today**: clock in and out, and a list of their own tasks with Start and Done buttons.
+
+How it connects:
+- **Check-out → housekeeping:** the room is marked dirty and a cleaning task goes to the housekeeper with the fewest open tasks. Marking the room clean closes the task.
+- **Buggy:** only checked-in guests see "Call a buggy" in My bookings. The driver's screen updates every 10 seconds and chimes on a new request.
+- **Admin:** Accommodation → Rooms shows live housekeeping status and printable QR codes for every door. Staff → Team creates or resets each person's app login.
+- **Access control:** the server checks the role on every staff request. A housekeeper calling the front-desk API gets 403.
 
 ## Sound
 
