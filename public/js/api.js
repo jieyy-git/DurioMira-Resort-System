@@ -16,8 +16,8 @@ export const setToken = t => { token = t; try { t ? sessionStorage.setItem(TOKEN
 const sha = async s => { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('duriomira:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
 const demoDeps = store => ({
   store, hashPassword: sha, verifyPassword: async (pw, h) => (await sha(pw)) === h,
-  signToken: u => `demo.${u.id}.${Math.random().toString(36).slice(2)}`,
-  verifyToken: t => { const m = /^demo\.(\d+)\./.exec(t || ''); return m ? { id: Number(m[1]) } : null; },
+  signToken: (u, ttl) => `demo.${u.id}.${ttl ? Date.now() + 30 * 60e3 : 0}.${Math.random().toString(36).slice(2)}`,
+  verifyToken: t => { const m = /^demo\.(\d+)\.(\d+)\./.exec(t || ''); return m && (m[2] === '0' || Number(m[2]) > Date.now()) ? { id: Number(m[1]) } : null; },
 });
 
 async function loadArtifactDb(onStatus) {
@@ -53,17 +53,19 @@ export async function initApi(onStatus) {
 }
 async function seedLocal(store) { const { seedDatabase } = await import('../shared/seed.js'); await seedDatabase(store, { hash: sha, today: ymd(new Date()) }); }
 
-export async function api(method, path, body) {
+export async function api(method, path, body, opts = {}) {
+  const tk = opts.token !== undefined ? opts.token : token;
   let status, data;
   if (MODE === 'server') {
-    const res = await fetch('api' + path, { method, headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: body && method !== 'GET' ? JSON.stringify(body) : undefined });
+    const res = await fetch('api' + path, { method, headers: { 'content-type': 'application/json', ...(tk ? { authorization: 'Bearer ' + tk } : {}) }, body: body && method !== 'GET' ? JSON.stringify(body) : undefined });
     status = res.status; data = await res.json().catch(() => ({ error: 'Unexpected server response' }));
   } else {
     const [p, qs] = path.split('?'); const query = Object.fromEntries(new URLSearchParams(qs || ''));
-    ({ status, data } = await local.handle(method, p, { body: body ? JSON.parse(JSON.stringify(body)) : {}, query, token }));
+    ({ status, data } = await local.handle(method, p, { body: body ? JSON.parse(JSON.stringify(body)) : {}, query, token: tk }));
     data = JSON.parse(JSON.stringify(data ?? null));
   }
-  if (status === 401 && token && !/\/auth\/login/.test(path)) { setToken(null); window.dispatchEvent(new Event('dm-logout')); }
+  if (status === 401 && opts.token !== undefined) { if (opts.token) window.dispatchEvent(new Event('dm-owner-locked')); }
+  else if (status === 401 && token && !/\/auth\/login/.test(path)) { setToken(null); window.dispatchEvent(new Event('dm-logout')); }
   if (status >= 400) { const e = new Error(data?.error || 'Request failed'); e.status = status; throw e; }
   return data;
 }

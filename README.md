@@ -25,6 +25,7 @@ On the first run the server creates `data/duriomira.db` and loads sample data.
 |---|---|---|---|
 | Admin dashboard | `/#admin` | admin@duriomira.my | Admin1234 |
 | Guest | `/` (Sign in) | guest@duriomira.my | Guest1234 |
+| Owner finance | `/#owner`, or Finance in the dashboard | owner@duriomira.my | Owner1234 |
 | Staff app | `/#staff` | rosli@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my | Staff1234 |
 
 Other commands:
@@ -90,19 +91,21 @@ The proposal's problem was that daily work ran on WhatsApp, printed logs and a s
 
 Every role also has **Today**: clock in and out, and a list of their own tasks with Start and Done buttons.
 
-**Making it engaging.** The staff app works like a game, to help people move off WhatsApp habits:
-- **Points** for real work: clock in on time (+5), finish a task (+5 to +15), clean a room (+10, or +15 within 30 minutes), welcome a guest (+8), buggy drop-off (+8, or +12 within 10 minutes), ATV dispatch and servicing.
-- **Daily goal** of 100 points, **8 badges** (Early bird, Room hero, Speed clean, Task crusher, Warm welcome, Road runner, Fleet captain, Century), an **on-shift streak**, and a **team leaderboard** for today.
-- A **live team feed** of who did what, with confetti and floating "+points" when you score.
-- **Slide-to-confirm** for clock in/out, check-in, starting and finishing cleaning, accepting buggy trips and dispatching ATVs, so actions aren't triggered by accident. **Swipe** a task right to finish it, or left to start it.
-- A **shift progress ring**, **live cleaning timers** that count toward the speed bonus, ride timers on each ATV, and an **animated resort map** with waiting guests pinging and buggies moving along their route.
-- A key-card style welcome screen with the assigned room after check-in. Phones vibrate on actions where the device supports it.
+**Making it easy to use.**
+- **Slide-to-confirm** for clock in/out, check-in, starting and finishing cleaning, accepting buggy trips and dispatching ATVs, so nothing is triggered by accident. **Swipe** a task right to finish it, or left to start it.
+- **Every task has a due date and time.** Tasks are sorted by when they're due and show "in 25 min" or a red "overdue 40 min". Supervisors assign tasks with a time straight from their phone.
+- **Stock screen** for every role: search and filter items, see the level against the minimum, and record **Used** or **Received** with a quantity stepper and a reason. The office inventory updates at once, and low stock raises an alert.
+- A **shift progress ring**, **live cleaning timers** against a 30-minute target, ride timers on each ATV, an **animated resort map** for buggy trips, **badges**, a **team activity feed**, and a key-card style welcome screen after check-in.
 
 How it connects:
 - **Check-out → housekeeping:** the room is marked dirty and a cleaning task goes to the housekeeper with the fewest open tasks. Marking the room clean closes the task.
 - **Buggy:** only checked-in guests see "Call a buggy" in My bookings. The driver's screen updates every 10 seconds and chimes on a new request.
 - **Admin:** Accommodation → Rooms shows live housekeeping status and printable QR codes for every door. Staff → Team creates or resets each person's app login.
 - **Access control:** the server checks the role on every staff request. A housekeeper calling the front-desk API gets 403.
+
+## Owner-only finance
+
+Revenue, expenses, profit and the expense ledger are locked to the **owner** role. The admin dashboard shows guest counts instead of money, and its Finance page is a vault that asks for the owner's password. A correct password gives a separate owner token that lasts **30 minutes** and is kept in memory only, so reloading the page, pressing *Lock now* or waiting 30 minutes locks it again. The same vault is available on its own at `/#owner`. The server refuses `/api/owner/*` for every other role, admins included.
 
 ## Sound
 

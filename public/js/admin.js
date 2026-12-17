@@ -3,6 +3,7 @@ import { html, useState, useEffect, useMemo, IMG, RM, todayStr, addDays, fmtDate
 import { api, MODE } from './api.js';
 import { playEffect } from './sound.js';
 import { RoomQr } from './staff.js';
+import { OwnerVault } from './owner.js';
 
 const C = { stays: '#1f3d2b', activities: '#8fa98a', durian: '#b8924a', expenses: '#b3412e' };
 const PAGES = [
@@ -12,7 +13,7 @@ const PAGES = [
   ['inventory', 'Inventory', 'M4 7l8-4 8 4v10l-8 4-8-4zm0 0l8 4 8-4M12 11v10'],
   ['durian', 'Durian & quota', 'M12 3c-5 4-7 8-7 12a7 7 0 0014 0c0-4-2-8-7-12z'],
   ['staff', 'Staff', 'M16 11a4 4 0 10-8 0 4 4 0 008 0zM4 21a8 8 0 0116 0'],
-  ['finance', 'Finance', 'M4 19h16M7 16V9m5 7V5m5 11v-4'],
+  ['finance', 'Finance (owner)', 'M6 11h12v10H6zM9 11V8a3 3 0 016 0v3'],
   ['reports', 'Reports', 'M6 3h9l4 4v14H6zM9 12h6M9 16h6'],
   ['notifications', 'Notifications', 'M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8m4 12a2 2 0 004 0'],
   ['settings', 'Settings', 'M12 15a3 3 0 100-6 3 3 0 000 6zm7-3l2-1-2-4-2 1-2-2V4h-4v2l-2 2-2-1-2 4 2 1v0l-2 1 2 4 2-1 2 2v2h4v-2l2-2 2 1 2-4z'],
@@ -64,7 +65,7 @@ function Overview() {
     <div class="stats">
       <${Stat} label="Active reservations" value=${t.bookings} note=${`${t.in_house} families in house`} />
       <${Stat} label="Occupancy tonight" value=${t.occupancy_today + '%'} note="of family capacity" />
-      <${Stat} label="Revenue this month" value=${RM(t.revenue_month)} note="stays, activities, durian" />
+      <${Stat} label="Guests this month" value=${t.guests_month} note="staying guests by check-in" />
       <${Stat} label="Activity guests today" value=${t.activity_today} note="participants booked" />
       <${Stat} label="Inventory alerts" value=${t.low_stock} note="items at or below minimum" alert=${t.low_stock > 0} />
       <${Stat} label="ATVs out" value=${`${t.atvs_out}/${t.atvs_total}`} note="fleet in use" />
@@ -73,9 +74,9 @@ function Overview() {
       <${Stat} label="Durian quota today" value=${d.durian.in_season ? `${d.durian.remaining}/${d.durian.quota}` : 'Off'} note=${d.durian.in_season ? 'fruits left' : 'out of season'} />
     </div>
     <div class="panels">
-      <div class="panel"><h3>Revenue and expenses, last 6 months</h3><${Columns} items=${d.months} keys=${['stays', 'activities', 'durian']} colors=${[C.stays, C.activities, C.durian]} fmt=${v => v >= 1000 ? 'RM ' + (v / 1000).toFixed(1) + 'k' : RM(v)} />
-        <${Legend} items=${[['Stays', C.stays], ['Activities', C.activities], ['Durian', C.durian]]} />
-        <p class="small muted mt">Expenses this month: ${RM(d.months.at(-1).expenses)}</p></div>
+      <div class="panel"><h3>Stays and activity guests, last 6 months</h3><${Columns} items=${d.months} keys=${['stays', 'activity_guests']} colors=${[C.stays, C.activities]} />
+        <${Legend} items=${[['Stays', C.stays], ['Activity guests', C.activities]]} />
+        <p class="small muted mt">Revenue and profit are in <a href="#admin-finance">Finance</a>, unlocked with the owner password.</p></div>
       <div class="panel"><h3>Occupancy, next 14 days</h3><div class="spark">${d.occupancy.map((o, i) => html`<i class=${o.pct >= 75 ? 'hi' : ''} style=${`height:${Math.max(2, o.pct)}%`} title=${`${fmtDate(o.date)}: ${o.used}/${o.capacity} families (${o.pct}%)`}></i>`)}</div>
         <div class="legend mt"><span>${fmtDate(d.occupancy[0].date)}</span><span style="margin-left:auto">${fmtDate(d.occupancy.at(-1).date)}</span></div><p class="small muted">Gold bars are nights at 75% or more of the privacy cap.</p></div>
       <div class="panel"><h3>Upcoming check-ins <a class="btn sm ghost" href="#admin-stays">All</a></h3><div class="list">${d.upcoming.length ? d.upcoming.map(b => html`<div class="li"><div><b>${b.guest_name}</b><small>${b.unit} · ${fmtDate(b.check_in)} · ${b.guests} guests</small></div><${Pill} s=${b.status} /></div>`) : html`<p class="muted">No arrivals in the next 7 days.</p>`}</div></div>
@@ -276,25 +277,7 @@ function Staff() {
 }
 
 // ---------------- finance ----------------
-function Finance() {
-  const [period, setPeriod] = useState('monthly'); const [date, setDate] = useState(todayStr());
-  const [f, reloadF] = useApi(`/admin/finance?period=${period}&date=${date}`); const [ex, reloadE] = useApi('/admin/expenses'); const [ov] = useApi('/admin/overview');
-  const [form, setForm] = useState(null);
-  const all = () => { reloadF(); reloadE(); };
-  return html`<div class="tools"><${Field} label="Period"><select value=${period} onChange=${e => setPeriod(e.target.value)}><option value="daily">Day</option><option value="weekly">Week</option><option value="monthly">Month</option></select></${Field}><${Field} label="Date in period"><input type="date" value=${date} onInput=${e => setDate(e.target.value)} /></${Field}>${f && html`<span class="muted small" style="align-self:center">${fmtDate(f.from)} to ${fmtDate(f.to)}</span>`}</div>
-    ${!f ? html`<${Loading} />` : html`<div class="stats">
-      <${Stat} label="Total income" value=${RM(f.income)} note="all revenue streams" /><${Stat} label="Accommodation" value=${RM(f.stays)} note="by check-in date" /><${Stat} label="Activity sales" value=${RM(f.activities)} note="by activity date" /><${Stat} label="Durian sales" value=${RM(f.durian)} note="sales and reservations" /><${Stat} label="Expenses" value=${RM(f.expenses)} note="recorded costs" /><${Stat} label="Net" value=${RM(f.net)} note="income minus expenses" alert=${f.net < 0} /></div>
-    <div class="panels">
-      <div class="panel"><h3>Income mix</h3><${Bars} items=${[{ label: 'Accommodation', parts: [f.stays] }, { label: 'Activities', parts: [f.activities] }, { label: 'Durian', parts: [f.durian] }, { label: 'Expenses', parts: [f.expenses] }]} colors=${[C.stays]} fmt=${RM} /></div>
-      <div class="panel"><h3>Activity sales</h3><${Bars} items=${f.byActivity.filter(a => a.revenue > 0).sort((a, b) => b.revenue - a.revenue).map(a => ({ label: a.name, value: a.revenue }))} colors=${[C.activities]} fmt=${RM} /></div>
-      ${ov && html`<div class="panel full"><h3>Six-month trend</h3><${Columns} items=${ov.months} keys=${['stays', 'activities', 'durian']} colors=${[C.stays, C.activities, C.durian]} fmt=${v => 'RM ' + (v / 1000).toFixed(1) + 'k'} /><${Legend} items=${[['Stays', C.stays], ['Activities', C.activities], ['Durian', C.durian]]} /></div>`}
-      <div class="panel full"><h3>Expenses</h3><${DataTable} rows=${ex} search=${['description', 'category']} sort=${{ k: 'date', dir: -1 }} filters=${[{ k: 'category', label: 'Category', options: ['Utilities', 'Supplies', 'Maintenance', 'Marketing', 'Other'] }]}
-        tools=${html`<button class="btn" style="align-self:end" onClick=${() => setForm({})}>Add expense</button>`}
-        columns=${[{ k: 'date', label: 'Date', render: e => fmtDate(e.date) }, { k: 'category', label: 'Category' }, { k: 'description', label: 'Description' }, { k: 'amount', label: 'Amount', num: true, render: e => RM(e.amount) }]}
-        actions=${e => html`<button class="btn sm ghost" onClick=${() => setForm(e)}>Edit</button><button class="btn sm link" onClick=${async () => { if (await ask('Delete this expense?', { ok: 'Delete', danger: true })) { await run(() => api('DELETE', `/admin/expenses/${e.id}`), 'Expense deleted'); all(); } }}>Delete</button>`} /></div>
-    </div>`}
-    ${form && html`<${FormModal} title=${form.id ? 'Edit expense' : 'Add expense'} fields=${[{ k: 'date', label: 'Date', type: 'date', required: true, default: todayStr() }, { k: 'category', label: 'Category', type: 'select', options: ['Utilities', 'Supplies', 'Maintenance', 'Marketing', 'Other'], required: true, default: 'Supplies' }, { k: 'description', label: 'Description' }, { k: 'amount', label: 'Amount (RM)', type: 'number', min: 0, step: 'any', required: true }]} initial=${form} onClose=${() => setForm(null)} onSubmit=${async v => { if (form.id) await run(() => api('PUT', `/admin/expenses/${form.id}`, v), 'Expense saved'); else await run(() => api('POST', '/admin/expenses', v), 'Expense added'); all(); }} />`}`;
-}
+function Finance() { return html`<${OwnerVault} />`; }
 
 // ---------------- reports ----------------
 function Reports() {
@@ -309,13 +292,12 @@ function Reports() {
   return html`<div class="tools"><div class="tabs" style="margin:0">${['daily', 'weekly', 'monthly'].map(p => html`<button class=${'chip' + (period === p ? ' on' : '')} onClick=${() => setPeriod(p)}>${label(p)}</button>`)}</div><${Field} label="Date in period"><input type="date" value=${date} onInput=${e => setDate(e.target.value)} /></${Field}>
       ${MODE === 'server' && html`<button class="btn ghost" style="align-self:end" onClick=${() => print()}>Print</button>`}</div>
     ${!r ? html`<${Loading} error=${err} />` : html`<p class="muted">${label(r.period)} report · ${fmtDate(r.from)}${r.from !== r.to ? ' to ' + fmtDate(r.to) : ''}</p>
-    <div class="stats"><${Stat} label="Arrivals" value=${r.bookings.arrivals} note=${`${r.bookings.departures} departures`} /><${Stat} label="Average occupancy" value=${r.occupancy.avg + '%'} note=${`of ${r.occupancy.capacity} family places a night`} /><${Stat} label="Activity guests" value=${r.activities.participants} note=${`${r.activities.count} bookings`} /><${Stat} label="Stock movements" value=${r.inventory.stock_in + r.inventory.stock_out} note=${`${r.inventory.stock_in} in · ${r.inventory.stock_out} out`} /><${Stat} label="Income" value=${RM(r.revenue.income)} note=${`net ${RM(r.revenue.net)}`} /></div>
+    <div class="stats"><${Stat} label="Arrivals" value=${r.bookings.arrivals} note=${`${r.bookings.departures} departures`} /><${Stat} label="Average occupancy" value=${r.occupancy.avg + '%'} note=${`of ${r.occupancy.capacity} family places a night`} /><${Stat} label="Activity guests" value=${r.activities.participants} note=${`${r.activities.count} bookings`} /><${Stat} label="Stock movements" value=${r.inventory.stock_in + r.inventory.stock_out} note=${`${r.inventory.stock_in} in · ${r.inventory.stock_out} out`} /></div>
     <div class="panels">
       <div class="panel full"><h3>Bookings <button class="btn sm ghost" onClick=${() => exportCsv('bookings', r.bookings.list)}>${exportLabel}</button></h3><${DataTable} rows=${r.bookings.list.map((b, i) => ({ ...b, id: i }))} search=${['ref', 'guest', 'unit']} columns=${[{ k: 'ref', label: 'Ref' }, { k: 'guest', label: 'Guest' }, { k: 'unit', label: 'Unit' }, { k: 'check_in', label: 'In', render: b => fmtDate(b.check_in) }, { k: 'check_out', label: 'Out', render: b => fmtDate(b.check_out) }, { k: 'guests', label: 'Pax', num: true }, { k: 'status', label: 'Status', render: b => html`<${Pill} s=${b.status} />` }, { k: 'total', label: 'Total', num: true, render: b => RM(b.total) }]} empty="No stays in this period." /></div>
       <div class="panel"><h3>Occupancy <button class="btn sm ghost" onClick=${() => exportCsv('occupancy', r.occupancy.days)}>${exportLabel}</button></h3><${Bars} items=${r.occupancy.days.slice(0, 31).map(d => ({ label: fmtDate(d.date), value: d.pct }))} colors=${[C.stays]} fmt=${v => v + '%'} /></div>
       <div class="panel"><h3>Activities <button class="btn sm ghost" onClick=${() => exportCsv('activities', r.activities.list)}>${exportLabel}</button></h3><${Bars} items=${r.activities.list.map(a => ({ label: a.name, value: a.participants }))} colors=${[C.activities]} fmt=${v => v + ' pax'} /></div>
-      <div class="panel"><h3>Revenue <button class="btn sm ghost" onClick=${() => exportCsv('revenue', [{ from: r.from, to: r.to, accommodation: r.revenue.stays, activities: r.revenue.activities, durian: r.revenue.durian, expenses: r.revenue.expenses, net: r.revenue.net }])}>${exportLabel}</button></h3>
-        <div class="summary">${[['Accommodation', r.revenue.stays], ['Activities', r.revenue.activities], ['Durian', r.revenue.durian], ['Expenses', -r.revenue.expenses]].map(([a, b]) => html`<div><span>${a}</span><b>${RM(b)}</b></div>`)}<div class="tot"><span>Net</span><span>${RM(r.revenue.net)}</span></div></div></div>
+      <div class="panel"><h3>Revenue</h3><p class="muted">Money figures are owner-only. Open <a href="#admin-finance">Finance</a> and enter the owner password for the period report.</p></div>
       <div class="panel"><h3>Inventory <button class="btn sm ghost" onClick=${() => exportCsv('inventory', r.inventory.moves)}>${exportLabel}</button></h3>
         <p class="small muted">Items at or below minimum</p><div class="list">${r.inventory.low.length ? r.inventory.low.map(i => html`<div class="li"><b>${i.name}</b><span class="pill danger">${i.stock}/${i.min} ${i.unit}</span></div>`) : html`<p class="muted">None.</p>`}</div>
         <p class="small muted mt">${r.inventory.moves.length} movements recorded in this period.</p></div>

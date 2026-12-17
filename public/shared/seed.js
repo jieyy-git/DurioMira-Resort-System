@@ -5,6 +5,7 @@ import { createApp, addDays } from './core.js';
 export const DEMO_ACCOUNTS = [
   { name: 'Resort Admin', email: 'admin@duriomira.my', password: 'Admin1234', role: 'admin', phone: '60193214239' },
   { name: 'Aina Rahman', email: 'guest@duriomira.my', password: 'Guest1234', role: 'guest', phone: '0123456789' },
+  { name: "Dato' Haji Razali", email: 'owner@duriomira.my', password: 'Owner1234', role: 'owner', phone: null },
 ];
 // Staff logins (password Staff1234): rosli@ (Supervisor), nadia@ (Front Desk), salmah@ (Housekeeping), ravi@ (Maintenance / ATV), hamdan@ (Security / Buggy), all @duriomira.my
 
@@ -111,13 +112,13 @@ export async function seedDatabase(store, { hash, today }) {
   const staffPw = await hash('Staff1234');
   for (const i of [0, 1, 3, 6, 8]) users.push(await store.insert('users', { name: staff[i].name, email: staff[i].email, role: 'staff', staff_id: staff[i].id, phone: staff[i].phone, password_hash: staffPw, created_at: new Date().toISOString() }));
   await ins('tasks', [
-    { staff_id: st(3), title: 'Prepare Family Cabin for arrival', area: 'Housekeeping', due: d(0), priority: 'high', status: 'in_progress' },
-    { staff_id: st(4), title: 'Deep clean shared glamping bathrooms', area: 'Housekeeping', due: d(0), priority: 'normal', status: 'todo' },
-    { staff_id: st(6), title: 'Replace ATV-12 rear brake pads', area: 'ATV fleet', due: d(1), priority: 'high', status: 'todo' },
-    { staff_id: st(7), title: 'Pool chlorine check and top-up', area: 'Pool', due: d(0), priority: 'normal', status: 'todo' },
-    { staff_id: st(1), title: 'Confirm Family Day quote (50 pax)', area: 'Front desk', due: d(2), priority: 'normal', status: 'todo' },
-    { staff_id: st(8), title: 'Night patrol and gate log', area: 'Security', due: d(0), priority: 'normal', status: 'todo' },
-    { staff_id: st(0), title: 'Weekly durian harvest count', area: 'Orchard', due: d(3), priority: 'normal', status: 'todo' },
+    { staff_id: st(3), title: 'Prepare Family Cabin for arrival', area: 'Housekeeping', due: d(0), due_time: '14:00', priority: 'high', status: 'in_progress' },
+    { staff_id: st(4), title: 'Deep clean shared glamping bathrooms', area: 'Housekeeping', due: d(0), due_time: '11:30', priority: 'normal', status: 'todo' },
+    { staff_id: st(6), title: 'Replace ATV-12 rear brake pads', area: 'ATV fleet', due: d(1), due_time: '09:00', priority: 'high', status: 'todo' },
+    { staff_id: st(7), title: 'Pool chlorine check and top-up', area: 'Pool', due: d(0), due_time: '08:30', priority: 'normal', status: 'todo' },
+    { staff_id: st(1), title: 'Confirm Family Day quote (50 pax)', area: 'Front desk', due: d(0), due_time: '16:00', priority: 'normal', status: 'todo' },
+    { staff_id: st(8), title: 'Night patrol and gate log', area: 'Security', due: d(0), due_time: '22:00', priority: 'normal', status: 'todo' },
+    { staff_id: st(0), title: 'Weekly durian harvest count', area: 'Orchard', due: d(0), due_time: '17:00', priority: 'normal', status: 'todo' },
     { staff_id: st(9), title: 'Buggy battery charging schedule', area: 'Buggy', due: d(-1), priority: 'low', status: 'done' },
   ]);
   for (let k = -3; k <= -1; k++) for (const [i, s] of staff.entries()) {
@@ -212,7 +213,7 @@ export async function seedDatabase(store, { hash, today }) {
   for (const [i, r] of free.entries()) {
     const hk_status = i === 0 || i === 3 ? 'dirty' : i === 5 ? 'cleaning' : i % 4 === 1 ? 'clean' : 'inspected';
     await store.update('rooms', r.id, { hk_status, updated_by: hk_status === 'dirty' ? 'Front desk check-out' : 'Salmah Ismail', updated_at: new Date().toISOString() });
-    if (['dirty', 'cleaning'].includes(hk_status)) await store.insert('tasks', { staff_id: i === 3 ? st(4) : st(3), title: `Clean room ${r.code} after check-out`, area: `Room ${r.code}`, due: T, priority: 'high', status: hk_status === 'cleaning' ? 'in_progress' : 'todo' });
+    if (['dirty', 'cleaning'].includes(hk_status)) await store.insert('tasks', { staff_id: i === 3 ? st(4) : st(3), title: `Clean room ${r.code} after check-out`, area: `Room ${r.code}`, due: T, due_time: i === 3 ? '13:00' : '12:00', priority: 'high', status: hk_status === 'cleaning' ? 'in_progress' : 'todo' });
   }
   const inhouse = (await store.all('bookings')).filter(b => b.status === 'checked_in');
   const rm = id => free.concat([]).find(r => String(r.id) === String(id)) || null;

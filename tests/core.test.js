@@ -98,7 +98,7 @@ test('staff only see the screens of their role', async () => {
   const { call } = await setup();
   const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
   const sec = (await call('POST', '/auth/login', { email: 'hamdan@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
-  assert.deepEqual((await call('GET', '/staff/me', null, hk)).data.screens, ['today', 'rooms']);
+  assert.deepEqual((await call('GET', '/staff/me', null, hk)).data.screens, ['today', 'rooms', 'inventory']);
   assert.equal((await call('GET', '/staff/rooms', null, hk)).status, 200);
   assert.equal((await call('GET', '/staff/frontdesk', null, hk)).status, 403);
   assert.equal((await call('GET', '/staff/rooms', null, sec)).status, 403);
@@ -145,8 +145,37 @@ test('staff earn points for their work and appear on the leaderboard', async () 
   await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'cleaning' }, hk);
   await call('POST', `/staff/rooms/${room.id}/status`, { hk_status: 'clean' }, hk);
   const after = (await call('GET', '/staff/pulse', null, hk)).data;
-  assert.equal(after.points, before.points + 16);
+  assert.equal(after.points, before.points + 16); // activity log still records effort internally
   assert.ok(after.board.some(b => b.name === 'Salmah Ismail' && b.points === after.points));
   assert.match(after.feed[0].label, /Cleaned room/);
   assert.ok(after.badges.find(b => b.id === 'speed').earned);
+});
+
+test('money is owner-only, and owner login is separate', async () => {
+  const { call, admin } = await setup();
+  assert.equal((await call('GET', '/owner/summary', null, admin)).status, 403);
+  assert.equal((await call('GET', '/owner/finance', null, admin)).status, 403);
+  assert.equal((await call('GET', '/admin/overview', null, admin)).data.totals.revenue_month, undefined);
+  assert.equal((await call('GET', '/admin/reports?period=monthly', null, admin)).data.revenue, undefined);
+  assert.equal((await call('POST', '/auth/login', { email: 'admin@duriomira.my', password: 'Admin1234', portal: 'owner' })).status, 403);
+  assert.equal((await call('POST', '/auth/login', { email: 'owner@duriomira.my', password: 'wrong', portal: 'owner' })).status, 401);
+  const owner = (await call('POST', '/auth/login', { email: 'owner@duriomira.my', password: 'Owner1234', portal: 'owner' })).data.token;
+  const s = await call('GET', '/owner/summary', null, owner);
+  assert.equal(s.status, 200); assert.equal(s.data.months.length, 6); assert.ok(s.data.year.income > 0);
+});
+
+test('staff can check stock and record usage; supervisors assign timed tasks', async () => {
+  const { call, store } = await setup();
+  const hk = (await call('POST', '/auth/login', { email: 'salmah@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const sup = (await call('POST', '/auth/login', { email: 'rosli@duriomira.my', password: 'Staff1234', portal: 'staff' })).data.token;
+  const inv = (await call('GET', '/staff/inventory', null, hk)).data;
+  const towels = inv.items.find(i => i.name === 'Bath towels');
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 3, reason: 'Room GC1' }, hk)).data.stock, towels.stock - 3);
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'out', qty: 9999, reason: 'x' }, hk)).status, 409);
+  assert.equal((await call('POST', `/staff/inventory/${towels.id}/move`, { type: 'adjust', qty: 1, reason: 'x' }, hk)).status, 400);
+  const salmah = (await store.all('staff')).find(s => s.name === 'Salmah Ismail');
+  assert.equal((await call('POST', '/staff/tasks', { title: 'Fold towels', staff_id: salmah.id, due: '2030-01-01', due_time: '15:30' }, hk)).status, 403);
+  assert.equal((await call('POST', '/staff/tasks', { title: 'Fold towels', staff_id: salmah.id, due: '2030-01-01', due_time: '25:00' }, sup)).status, 400);
+  const t = await call('POST', '/staff/tasks', { title: 'Fold towels', staff_id: salmah.id, due: '2030-01-01', due_time: '15:30' }, sup);
+  assert.equal(t.status, 201); assert.equal(t.data.due_time, '15:30');
 });

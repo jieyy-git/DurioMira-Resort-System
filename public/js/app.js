@@ -5,9 +5,11 @@ import { onSound, toggleSound, setVolume, armAmbient } from './sound.js';
 import { GuestNav, GuestSite, Account, LoginModal, Footer } from './guest.js';
 import { Admin, AdminLogin } from './admin.js';
 import { StaffApp, StaffLogin } from './staff.js';
+import { OwnerPage } from './owner.js';
 
 const GUEST = ['home', 'stay', 'activities', 'durian', 'gallery', 'info', 'account'];
 const parse = () => { const h = location.hash.replace('#', '') || 'home'; if (h === 'admin' || h.startsWith('admin-')) return { area: 'admin', page: h.slice(6) || 'overview' };
+  if (h === 'owner') return { area: 'owner', page: 'owner' };
   if (h === 'staff' || h.startsWith('staff-')) { const m = /^staff-room-(.+)$/.exec(h); return { area: 'staff', page: m ? 'rooms' : h.slice(6) || 'today', room: m ? decodeURIComponent(m[1]) : null }; } return { area: 'guest', page: GUEST.includes(h) ? h : 'home' }; };
 
 function SoundControl() {
@@ -40,6 +42,7 @@ function App() {
   const logout = async () => { setToken(null); setUser(null); toast('Signed out'); if (r.area === 'admin') go('admin'); };
   const banner = MODE !== 'server' && html`<div class="demo-banner">${MODE === 'artifact' ? 'Live demo: the rules run in your browser and bookings are saved to this page\'s shared database.' : 'Offline demo: changes are kept in memory until you reload.'} Sample data for demonstration.</div>`;
 
+  if (r.area === 'owner') return html`${banner}<${OwnerPage} /><${Toasts} /><${AskHost} />`;
   if (r.area === 'staff') return html`${banner}${user && ['staff', 'admin'].includes(user.role) ? html`<${StaffApp} page=${r.page} roomCode=${r.room} onLogout=${() => { setToken(null); setUser(null); }} />` : html`<${StaffLogin} onDone=${res => { setToken(res.token); setUser(res.user); toast(`Welcome, ${res.user.name}`); }} />`}<${Toasts} /><${AskHost} />`;
   if (r.area === 'admin') return html`${banner}${user?.role === 'admin' ? html`<${Admin} page=${r.page} user=${user} onLogout=${logout} />` : html`<${AdminLogin} onDone=${res => { setToken(res.token); setUser(res.user); toast('Signed in to the dashboard'); }} />`}<${Toasts} /><${AskHost} />`;
   return html`${banner}<${GuestNav} route=${r.page} user=${user} onLogin=${openLogin} onLogout=${logout} go=${go} />

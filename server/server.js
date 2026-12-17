@@ -36,7 +36,7 @@ const core = createApp({
   store,
   hashPassword: hash,
   verifyPassword: (pw, h) => bcrypt.compare(pw, h),
-  signToken: u => jwt.sign({ id: u.id, role: u.role }, SECRET, { expiresIn: '12h' }),
+  signToken: (u, ttl) => jwt.sign({ id: u.id, role: u.role }, SECRET, { expiresIn: ttl || '12h' }),
   verifyToken: t => { try { return jwt.verify(t, SECRET); } catch { return null; } },
 });
 

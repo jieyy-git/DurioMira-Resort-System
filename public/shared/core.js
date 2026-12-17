@@ -20,7 +20,7 @@ export const TABLES = {
   durian_quotas: { date: 'text!', quota: 'int!' },
   durian_sales: { date: 'text!', variety_id: 'int!>durian_varieties', qty: 'int!', amount: 'real', customer: 'text', type: 'text!', ref: 'text', status: 'text!', created_at: 'text' },
   staff: { name: 'text!', role: 'text!', phone: 'text', email: 'text', shift: 'text', status: 'text!' },
-  tasks: { staff_id: 'int>staff', title: 'text!', area: 'text', due: 'text', priority: 'text', status: 'text!', done_at: 'text' },
+  tasks: { staff_id: 'int>staff', title: 'text!', area: 'text', due: 'text', due_time: 'text', priority: 'text', status: 'text!', done_at: 'text' },
   staff_activity: { staff_id: 'int!>staff', kind: 'text!', label: 'text!', points: 'int!', created_at: 'text!' },
   attendance: { staff_id: 'int!>staff', date: 'text!', time_in: 'text', time_out: 'text', status: 'text!' },
   expenses: { date: 'text!', category: 'text!', description: 'text', amount: 'real!' },
@@ -29,7 +29,7 @@ export const TABLES = {
 };
 
 export const ENUMS = {
-  'users.role': ['guest', 'staff', 'admin'],
+  'users.role': ['guest', 'staff', 'admin', 'owner'],
   'rooms.hk_status': ['clean', 'dirty', 'cleaning', 'inspected', 'out_of_order'],
   'buggy_requests.status': ['requested', 'assigned', 'done', 'cancelled'],
   'units.type': ['glamping', 'cabin'],
@@ -98,6 +98,7 @@ export function validate(table, body, { partial = false } = {}) {
     if (en && !en.includes(v)) { errs.push(`${k} must be one of: ${en.join(', ')}`); continue; }
     if (/(^|_)(date|check_in|check_out|due|durian_season_start|durian_season_end)$/.test(k) && v && !isDay(v)) { errs.push(`${k} must be a valid date (YYYY-MM-DD)`); continue; }
     if (k === 'email' && v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) { errs.push('email is not valid'); continue; }
+    if (['due_time', 'time_in', 'time_out'].includes(k) && v && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) { errs.push(`${k.replace('_', ' ')} must be a time like 14:30`); continue; }
     out[k] = v;
   }
   if (errs.length) fail(400, errs.join('; '));
@@ -282,7 +283,8 @@ export function createApp(deps) {
     const hk = (await all('staff')).filter(s => s.role === 'Housekeeping' && s.status === 'active');
     const tasks = await all('tasks');
     hk.sort((a, c) => tasks.filter(t => eq(t.staff_id, a.id) && t.status !== 'done').length - tasks.filter(t => eq(t.staff_id, c.id) && t.status !== 'done').length);
-    await store.insert('tasks', { staff_id: hk[0]?.id || null, title: `Clean room ${room.code} after check-out`, area: `Room ${room.code}`, due: today(), priority: 'high', status: 'todo' });
+    const dueAt = new Date(Date.parse(nowISO()) + 2 * 3600e3); const due_time = `${String(dueAt.getHours()).padStart(2, '0')}:${String(dueAt.getMinutes()).padStart(2, '0')}`;
+    await store.insert('tasks', { staff_id: hk[0]?.id || null, title: `Clean room ${room.code} after check-out`, area: `Room ${room.code}`, due: ymd(dueAt), due_time, priority: 'high', status: 'todo' });
     await notify('housekeeping', 'info', `Room ${room.code} needs cleaning`, `${ref} checked out. Task assigned to ${hk[0]?.name || 'housekeeping'}.`);
   }
   async function setRoomStatus(room, hk_status, user, staff) {
@@ -441,7 +443,9 @@ export function createApp(deps) {
     if (!u || !(await deps.verifyPassword(String(body.password || ''), u.password_hash))) fail(401, 'Email or password is incorrect');
     if (body.portal === 'admin' && u.role !== 'admin') fail(403, 'This account does not have administrator access');
     if (body.portal === 'staff' && !['staff', 'admin'].includes(u.role)) fail(403, 'This account does not have staff access');
-    return { token: await deps.signToken(u), user: publicUser(u) };
+    if (body.portal === 'owner' && u.role !== 'owner') fail(403, 'Only the owner can open the finance area');
+    if (body.portal !== 'owner' && u.role === 'owner' && body.portal) fail(403, 'Use the owner finance login');
+    return { token: await deps.signToken(u, body.portal === 'owner' ? '30m' : undefined), user: publicUser(u) };
   });
   route('GET', '/auth/me', 'user', async ({ user }) => publicUser(user));
 
@@ -508,7 +512,7 @@ export function createApp(deps) {
     const t = today();
     const [bk, ab, items, atvs, notes, units, acts] = await Promise.all(['bookings', 'activity_bookings', 'inventory_items', 'atvs', 'notifications', 'units', 'activities'].map(all));
     const m = parseDay(t); const months = [];
-    for (let i = 5; i >= 0; i--) { const s = ymd(new Date(m.getFullYear(), m.getMonth() - i, 1)); const e = ymd(new Date(m.getFullYear(), m.getMonth() - i + 1, 0)); const r = await revenueBetween(s, e); months.push({ label: parseDay(s).toLocaleString('en', { month: 'short' }), stays: r.stays, activities: r.activities, durian: r.durian, expenses: r.expenses }); }
+    for (let i = 5; i >= 0; i--) { const s = ymd(new Date(m.getFullYear(), m.getMonth() - i, 1)); const e = ymd(new Date(m.getFullYear(), m.getMonth() - i + 1, 0)); months.push({ label: parseDay(s).toLocaleString('en', { month: 'short' }), stays: bk.filter(b => REVENUE_STAY.includes(b.status) && b.check_in >= s && b.check_in <= e).length, activity_guests: ab.filter(b => REVENUE_ACT.includes(b.status) && b.date >= s && b.date <= e).reduce((a, b) => a + Number(b.participants), 0) }); }
     const [ms, me] = periodRange('monthly', t);
     const occ = await occupancy(t, addDays(t, 13));
     return {
@@ -517,7 +521,7 @@ export function createApp(deps) {
         bookings: bk.filter(b => ACTIVE_STAY.includes(b.status)).length,
         in_house: bk.filter(b => b.status === 'checked_in').length,
         occupancy_today: occ.days[0]?.pct || 0,
-        revenue_month: (await revenueBetween(ms, me)).income,
+        guests_month: bk.filter(b => REVENUE_STAY.includes(b.status) && b.check_in >= ms && b.check_in <= me).reduce((a, b) => a + Number(b.guests), 0),
         activity_today: ab.filter(b => b.date === t && ACTIVE_ACT.concat('completed').includes(b.status)).reduce((a, b) => a + Number(b.participants), 0),
         low_stock: items.filter(i => Number(i.stock) <= Number(i.min_stock)).length,
         atvs_out: atvs.filter(a => a.status === 'in_use').length, atvs_total: atvs.length,
@@ -551,15 +555,15 @@ export function createApp(deps) {
   async function checkFks(table, v) {
     for (const [k, s] of Object.entries(TABLES[table])) { const f = parseField(s); if (f.fk && v[k] != null && !(await store.get(f.fk, v[k]))) fail(400, `${k}: linked record not found`); }
   }
-  function crud(table, path, { create = true, update = true, del = true } = {}) {
-    route('GET', `/admin/${path}`, 'admin', () => all(table));
-    if (create) route('POST', `/admin/${path}`, 'admin', ({ body }) => serial(async () => { const v = validate(table, body); checks[table]?.(v); await checkFks(table, v); return store.insert(table, v); }));
-    if (update) route('PUT', `/admin/${path}/:id`, 'admin', ({ body, params }) => serial(async () => { await get(table, params.id); const v = validate(table, body, { partial: true }); checks[table]?.(v); await checkFks(table, v); return store.update(table, params.id, v); }));
-    if (del) route('DELETE', `/admin/${path}/:id`, 'admin', ({ params }) => serial(async () => { await get(table, params.id); await guards[table]?.(params.id); await store.remove(table, params.id); return { ok: true }; }));
+  function crud(table, path, { create = true, update = true, del = true, area = 'admin' } = {}) {
+    route('GET', `/${area}/${path}`, area, () => all(table));
+    if (create) route('POST', `/${area}/${path}`, area, ({ body }) => serial(async () => { const v = validate(table, body); checks[table]?.(v); await checkFks(table, v); return store.insert(table, v); }));
+    if (update) route('PUT', `/${area}/${path}/:id`, area, ({ body, params }) => serial(async () => { await get(table, params.id); const v = validate(table, body, { partial: true }); checks[table]?.(v); await checkFks(table, v); return store.update(table, params.id, v); }));
+    if (del) route('DELETE', `/${area}/${path}/:id`, area, ({ params }) => serial(async () => { await get(table, params.id); await guards[table]?.(params.id); await store.remove(table, params.id); return { ok: true }; }));
   }
   crud('units', 'units'); crud('activities', 'activities'); crud('suppliers', 'suppliers');
   crud('inventory_items', 'inventory'); crud('usage_rules', 'usage-rules'); crud('durian_varieties', 'durian/varieties');
-  crud('staff', 'staff'); crud('tasks', 'tasks'); crud('expenses', 'expenses'); crud('atvs', 'atvs');
+  crud('staff', 'staff'); crud('tasks', 'tasks'); crud('expenses', 'expenses', { area: 'owner' }); crud('atvs', 'atvs');
   crud('attendance', 'attendance'); crud('durian_quotas', 'durian/quotas'); crud('rooms', 'rooms');
 
   // ---------- admin: stays ----------
@@ -662,7 +666,7 @@ export function createApp(deps) {
   }));
 
   // ---------- admin: finance, reports, notifications, settings ----------
-  route('GET', '/admin/finance', 'admin', async ({ query }) => {
+  route('GET', '/owner/finance', 'owner', async ({ query }) => {
     const [s, e] = periodRange(['daily', 'weekly', 'monthly'].includes(query.period) ? query.period : 'monthly', isDay(query.date) ? query.date : today());
     const from = isDay(query.from) ? query.from : s, to = isDay(query.to) ? query.to : e;
     return revenueBetween(from, to);
@@ -684,7 +688,6 @@ export function createApp(deps) {
         list: acts.map(a => ({ name: a.name, bookings: actsR.filter(b => eq(b.activity_id, a.id) && b.status !== 'cancelled').length, participants: actsR.filter(b => eq(b.activity_id, a.id) && b.status !== 'cancelled').reduce((s, b) => s + Number(b.participants), 0) })) },
       inventory: { stock_in: moves.filter(t => t.type === 'in').length, stock_out: moves.filter(t => t.type === 'out').length, low: items.filter(i => Number(i.stock) <= Number(i.min_stock)).map(i => ({ name: i.name, stock: i.stock, min: i.min_stock, unit: i.unit })),
         moves: moves.map(t => ({ date: t.created_at.slice(0, 16).replace('T', ' '), item: items.find(i => eq(i.id, t.item_id))?.name, type: t.type, qty: t.qty, balance: t.balance, reason: t.reason })) },
-      revenue: await revenueBetween(from, to),
     };
   });
   route('GET', '/admin/notifications', 'admin', () => serial(async () => { await sweep(); return (await all('notifications')).sort((a, b) => b.created_at.localeCompare(a.created_at)); }));
@@ -729,7 +732,7 @@ export function createApp(deps) {
   }));
 
   // ---------- staff portal ----------
-  const SCREENS = { 'Supervisor': ['today', 'rooms', 'frontdesk', 'buggy', 'atv'], 'Front Desk': ['today', 'frontdesk', 'buggy'], 'Housekeeping': ['today', 'rooms'], 'Maintenance / ATV': ['today', 'atv', 'rooms'], 'Security / Buggy': ['today', 'buggy'] };
+  const SCREENS = { 'Supervisor': ['today', 'rooms', 'frontdesk', 'buggy', 'atv', 'inventory'], 'Front Desk': ['today', 'frontdesk', 'buggy', 'inventory'], 'Housekeeping': ['today', 'rooms', 'inventory'], 'Maintenance / ATV': ['today', 'atv', 'rooms', 'inventory'], 'Security / Buggy': ['today', 'buggy', 'inventory'] };
   async function staffCtx(user, screen) {
     const staff = user.staff_id ? await store.get('staff', user.staff_id) : null;
     if (user.role === 'staff' && (!staff || staff.status === 'inactive')) fail(403, 'This login is not linked to an active staff member');
@@ -742,9 +745,10 @@ export function createApp(deps) {
     const t = today();
     const att = staff ? (await all('attendance')).find(a => eq(a.staff_id, staff.id) && a.date === t) || null : null;
     const people = await all('staff');
-    const tasks = (await all('tasks')).filter(x => x.status !== 'done' && (sup || eq(x.staff_id, staff?.id))).map(x => ({ ...x, who: people.find(p => eq(p.id, x.staff_id))?.name || 'Unassigned' })).sort((a, b) => String(a.due).localeCompare(String(b.due)));
+    const tasks = (await all('tasks')).filter(x => x.status !== 'done' && (sup || eq(x.staff_id, staff?.id))).map(x => ({ ...x, who: people.find(p => eq(p.id, x.staff_id))?.name || 'Unassigned' })).sort((a, b) => `${a.due || '9'} ${a.due_time || '99'}`.localeCompare(`${b.due || '9'} ${b.due_time || '99'}`));
+    const team = sup ? people.filter(p => p.status === 'active').map(p => ({ id: p.id, name: p.name, role: p.role })) : [];
     const [rooms, buggy] = await Promise.all([all('rooms'), all('buggy_requests')]);
-    return { user: publicUser(user), staff, screens, supervisor: sup, attendance: att, tasks,
+    return { user: publicUser(user), staff, screens, supervisor: sup, attendance: att, tasks, team,
       counts: { dirty: rooms.filter(r => r.hk_status === 'dirty').length, buggy: buggy.filter(r => r.status === 'requested').length } };
   });
   route('POST', '/staff/clock', 'staff', ({ user }) => serial(async () => {
@@ -770,7 +774,6 @@ export function createApp(deps) {
     { id: 'welcome', name: 'Warm welcome', hint: 'Check in 2 families', test: a => a.filter(x => x.kind === 'checkin').length >= 2 },
     { id: 'road', name: 'Road runner', hint: 'Finish 3 buggy trips', test: a => a.filter(x => x.kind === 'buggy').length >= 3 },
     { id: 'fleet', name: 'Fleet captain', hint: 'Dispatch or service the ATVs 3 times', test: a => a.filter(x => ['atv', 'service'].includes(x.kind)).length >= 3 },
-    { id: 'century', name: 'Century', hint: 'Earn 100 points in a day', test: a => a.reduce((s, x) => s + x.points, 0) >= 100 },
   ];
   route('GET', '/staff/pulse', 'staff', async ({ user }) => {
     const { staff } = await staffCtx(user); const t = today();
@@ -789,6 +792,38 @@ export function createApp(deps) {
       feed: acts.slice().sort((a, b) => b.created_at.localeCompare(a.created_at) || Number(b.id) - Number(a.id)).slice(0, 15).map(a => ({ ...a, who: people.find(p => eq(p.id, a.staff_id))?.name })),
     };
   });
+  route('GET', '/owner/summary', 'owner', async () => {
+    const t = today(); const m = parseDay(t); const months = [];
+    for (let i = 5; i >= 0; i--) { const s0 = ymd(new Date(m.getFullYear(), m.getMonth() - i, 1)); const e0 = ymd(new Date(m.getFullYear(), m.getMonth() - i + 1, 0)); const r = await revenueBetween(s0, e0); months.push({ label: parseDay(s0).toLocaleString('en', { month: 'short' }), stays: r.stays, activities: r.activities, durian: r.durian, expenses: r.expenses, net: r.net }); }
+    const [bk, ab, units, ds] = await Promise.all([all('bookings'), all('activity_bookings'), all('units'), all('durian_sales')]);
+    const [ms, me] = periodRange('monthly', t);
+    const todayIn = bk.filter(b => localDay(b.created_at) === t && b.status !== 'cancelled').reduce((a, b) => a + Number(b.total), 0) + ab.filter(b => localDay(b.created_at) === t && b.status !== 'cancelled').reduce((a, b) => a + Number(b.total), 0) + ds.filter(x => localDay(x.created_at) === t && x.status === 'confirmed').reduce((a, x) => a + Number(x.amount || 0), 0);
+    const upcoming = bk.filter(b => ['confirmed', 'pending'].includes(b.status) && b.check_in > t).reduce((a, b) => a + Number(b.total), 0) + ab.filter(b => b.status === 'confirmed' && b.date > t).reduce((a, b) => a + Number(b.total), 0);
+    const byUnit = units.map(u => ({ name: u.name, revenue: money(bk.filter(b => eq(b.unit_id, u.id) && REVENUE_STAY.includes(b.status) && b.check_in >= ms && b.check_in <= me).reduce((a, b) => a + Number(b.total), 0)) }));
+    return { today: t, months, month: await revenueBetween(ms, me), year: await revenueBetween(`${t.slice(0, 4)}-01-01`, t), collected_today: money(todayIn), upcoming: money(upcoming), byUnit };
+  });
+  route('GET', '/staff/inventory', 'staff', async ({ user }) => {
+    await staffCtx(user, 'inventory');
+    const [items, sup, tx] = await Promise.all([all('inventory_items'), all('suppliers'), all('inventory_tx')]);
+    return { items: items.map(i => ({ id: i.id, name: i.name, category: i.category, unit: i.unit, stock: i.stock, min_stock: i.min_stock, supplier: sup.find(x => eq(x.id, i.supplier_id))?.name || null })),
+      recent: tx.slice().sort((a, b) => b.created_at.localeCompare(a.created_at) || Number(b.id) - Number(a.id)).slice(0, 12).map(x => ({ ...x, item: items.find(i => eq(i.id, x.item_id))?.name, unit: items.find(i => eq(i.id, x.item_id))?.unit })) };
+  });
+  route('POST', '/staff/inventory/:id/move', 'staff', ({ user, params, body }) => serial(async () => {
+    const { staff } = await staffCtx(user, 'inventory');
+    if (!['in', 'out'].includes(body.type)) fail(400, 'Choose Used or Received');
+    const reason = String(body.reason || '').trim(); if (!reason) fail(400, 'Say what it was for');
+    const r = await moveStock(params.id, body.type, body.qty, reason, body.ref || null, staff?.name || user.name);
+    await award(staff, 'stock', `${body.type === 'in' ? 'Received' : 'Used'} ${body.qty} ${r.unit} ${r.name}`, 0);
+    return r;
+  }));
+  route('POST', '/staff/tasks', 'staff', ({ user, body }) => serial(async () => {
+    const { sup } = await staffCtx(user); if (!sup) fail(403, 'Only a supervisor can assign tasks');
+    const v = validate('tasks', { ...body, status: 'todo' }); await checkFks('tasks', v);
+    const t = await store.insert('tasks', v);
+    const who = v.staff_id ? (await store.get('staff', v.staff_id))?.name : 'unassigned';
+    await notify('task', 'info', `New task for ${who}`, `${v.title}${v.due ? ` · ${v.due}${v.due_time ? ' ' + v.due_time : ''}` : ''}`);
+    return t;
+  }));
   const roomView = async () => {
     const [rooms, units, bk] = await Promise.all([all('rooms'), all('units'), all('bookings')]);
     return rooms.map(r => { const g = bk.find(b => b.status === 'checked_in' && eq(b.room_id, r.id)); return { ...r, unit: units.find(u => eq(u.id, r.unit_id))?.name, guest: g ? { name: g.guest_name, ref: g.ref, check_out: g.check_out, guests: g.guests } : null }; });
@@ -887,6 +922,7 @@ export function createApp(deps) {
       if (hit.role && !user) fail(401, 'Please sign in first');
       if (hit.role === 'admin' && user.role !== 'admin') fail(403, 'Administrator access only');
       if (hit.role === 'staff' && !['staff', 'admin'].includes(user.role)) fail(403, 'Staff access only');
+      if (hit.role === 'owner' && user.role !== 'owner') fail(403, 'Owner password required');
       const data = await hit.fn({ body: body || {}, query: query || {}, params, user });
       return { status: method === 'POST' && !/\/(login|read|move|cancel|start|end|clock|dispatch|service|quota)/.test(path) ? 201 : 200, data };
     } catch (e) {

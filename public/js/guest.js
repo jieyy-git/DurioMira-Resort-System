@@ -238,7 +238,7 @@ export function Footer() {
   return html`<footer class="foot-site"><div class="wrap">
     <div><a class="logo" href="#home" style="color:#fff"><${Logo} /> DurioMira Farm Resort</a><p class="mt">An eco-resort and durian orchard in Hulu Langat, Selangor. Operated by Intralink Properties Sdn. Bhd.</p></div>
     <div><b>Explore</b><p><a href="#stay">Stay</a><br/><a href="#activities">Activities</a><br/><a href="#durian">Durian season</a><br/><a href="#gallery">Gallery</a></p></div>
-    <div><b>Staff</b><p><a href="#admin">Admin dashboard</a><br/><a href="#staff">Staff app</a><br/><a href="#info">Contact and FAQ</a></p><p class="small">ISP640 Group 4 · CDCS2595A</p></div>
+    <div><b>Staff</b><p><a href="#admin">Admin dashboard</a><br/><a href="#staff">Staff app</a><br/><a href="#owner">Owner finance</a><br/><a href="#info">Contact and FAQ</a></p><p class="small">ISP640 Group 4 · CDCS2595A</p></div>
   </div></footer>`;
 }
 
