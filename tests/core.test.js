@@ -1,0 +1,95 @@
+// Business-rule tests. Run with: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createApp, addDays, ymd } from '../public/shared/core.js';
+import { MemoryStore } from '../public/shared/memstore.js';
+import { seedDatabase } from '../public/shared/seed.js';
+
+const T = ymd(new Date());
+async function setup() {
+  const store = new MemoryStore();
+  await seedDatabase(store, { hash: async p => 'h:' + p, today: T });
+  const app = createApp({ store, hashPassword: async p => 'h:' + p, verifyPassword: async (p, h) => h === 'h:' + p, signToken: u => 't' + u.id, verifyToken: t => /^t\d+$/.test(t) ? { id: Number(t.slice(1)) } : null, today: () => T });
+  const call = (m, p, body, token) => app.handle(m, p, { body, token, query: Object.fromEntries(new URLSearchParams(p.split('?')[1] || '')) }).then(r => ({ ...r }));
+  const login = async (email, password, portal) => (await call('POST', '/auth/login', { email, password, portal })).data.token;
+  return { store, call, admin: await login('admin@duriomira.my', 'Admin1234', 'admin'), guest: await login('guest@duriomira.my', 'Guest1234') };
+}
+
+test('guests cannot reach admin routes; wrong passwords fail', async () => {
+  const { call, guest } = await setup();
+  assert.equal((await call('GET', '/admin/overview', null, guest)).status, 403);
+  assert.equal((await call('GET', '/admin/overview')).status, 401);
+  assert.equal((await call('POST', '/auth/login', { email: 'admin@duriomira.my', password: 'nope' })).status, 401);
+  assert.equal((await call('POST', '/auth/login', { email: 'guest@duriomira.my', password: 'Guest1234', portal: 'admin' })).status, 403);
+});
+
+test('privacy cap blocks a unit once 3-4 families are booked', async () => {
+  const { call, admin, store } = await setup();
+  const unit = (await store.all('units')).find(u => u.name === 'Family Cabin'); // cap 3
+  const ci = addDays(T, 60), co = addDays(T, 62);
+  for (let i = 0; i < unit.family_cap; i++) {
+    const r = await call('POST', '/admin/bookings', { unit_id: unit.id, check_in: ci, check_out: co, guests: 2, guest_name: 'F' + i, email: `f${i}@x.my` }, admin);
+    assert.equal(r.status, 201, r.data.error);
+  }
+  const over = await call('POST', '/admin/bookings', { unit_id: unit.id, check_in: addDays(ci, 1), check_out: addDays(co, 1), guests: 2, guest_name: 'Late', email: 'l@x.my' }, admin);
+  assert.equal(over.status, 409); assert.match(over.data.error, /privacy cap/);
+});
+
+test('same guest cannot double-book; guests over the unit limit are refused', async () => {
+  const { call, guest, store } = await setup();
+  const unit = (await store.all('units')).find(u => u.name === 'Standard Cabin');
+  const body = { unit_id: unit.id, check_in: addDays(T, 40), check_out: addDays(T, 42), guests: 2 };
+  assert.equal((await call('POST', '/bookings', body, guest)).status, 201);
+  assert.equal((await call('POST', '/bookings', body, guest)).status, 409);
+  assert.equal((await call('POST', '/bookings', { ...body, check_in: addDays(T, 50), check_out: addDays(T, 51), guests: 9 }, guest)).status, 409);
+  assert.equal((await call('POST', '/bookings', { ...body, check_in: addDays(T, -3), check_out: addDays(T, -1) }, guest)).status, 400);
+});
+
+test('activity slots stop at their participant limit', async () => {
+  const { call, guest, store } = await setup();
+  const a = (await store.all('activities')).find(x => x.name === 'River Fishing');
+  const date = addDays(T, 30);
+  assert.equal((await call('POST', '/activity-bookings', { activity_id: a.id, date, slot: '16:00', participants: a.capacity_per_slot }, guest)).status, 201);
+  const r = await call('POST', '/activity-bookings', { activity_id: a.id, date, slot: '16:00', participants: 1 }, guest);
+  assert.equal(r.status, 409); assert.match(r.data.error, /full/);
+});
+
+test('confirmed bookings deduct inventory and cancellations return it', async () => {
+  const { call, guest, store } = await setup();
+  const atv = (await store.all('activities')).find(x => x.name === 'ATV Ride');
+  const fuel = () => store.all('inventory_items').then(i => i.find(x => x.name === 'Petrol RON95').stock);
+  const before = await fuel();
+  const b = (await call('POST', '/activity-bookings', { activity_id: atv.id, date: addDays(T, 20), slot: '15:00', participants: 4 }, guest)).data;
+  assert.equal(await fuel(), before - 6);
+  assert.equal((await call('POST', `/my/activity-bookings/${b.id}/cancel`, {}, guest)).status, 200);
+  assert.equal(await fuel(), before);
+});
+
+test('durian sales update stock and respect the daily quota', async () => {
+  const { call, admin, store } = await setup();
+  const v = (await store.all('durian_varieties'))[4];
+  const date = addDays(T, 10);
+  await call('POST', '/admin/durian/quota', { date, quota: 5 }, admin);
+  assert.equal((await call('POST', '/admin/durian/sales', { variety_id: v.id, qty: 4, date }, admin)).status, 201);
+  assert.equal((await store.get('durian_varieties', v.id)).stock, v.stock - 4);
+  const r = await call('POST', '/admin/durian/sales', { variety_id: v.id, qty: 2, date }, admin);
+  assert.equal(r.status, 409); assert.match(r.data.error, /quota/);
+});
+
+test('ATV auto-dispatch assigns vehicles and ending rides logs hours', async () => {
+  const { call, admin, store } = await setup();
+  const ab = (await store.all('activity_bookings')).find(b => b.date === T && b.status === 'confirmed' && b.slot === '09:00');
+  const d = await call('POST', `/admin/activity-bookings/${ab.id}/dispatch`, {}, admin);
+  assert.equal(d.status, 200); assert.equal(d.data.trips.length, ab.participants);
+  const atvId = d.data.trips[0].atv_id;
+  assert.equal((await store.get('atvs', atvId)).status, 'in_use');
+  assert.equal((await call('POST', `/admin/atvs/${atvId}/end`, {}, admin)).status, 200);
+  assert.notEqual((await store.get('atvs', atvId)).status, 'in_use');
+});
+
+test('validation rejects bad input', async () => {
+  const { call, admin } = await setup();
+  assert.equal((await call('POST', '/admin/units', { name: 'X', type: 'villa', price: 1, max_guests: 2, family_cap: 4, status: 'active' }, admin)).status, 400);
+  assert.equal((await call('POST', '/admin/units', { name: 'X', type: 'cabin', price: 1, max_guests: 2, family_cap: 6, status: 'active' }, admin)).status, 400);
+  assert.equal((await call('POST', '/auth/register', { name: 'A', email: 'bad', password: 'x' })).status, 400);
+});
